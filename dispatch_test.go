@@ -243,3 +243,41 @@ func TestHelpWrapsAnOverlongCommand(t *testing.T) {
 		t.Errorf("the long one should wrap its summary:\n%s", h)
 	}
 }
+
+func TestDispatchVersionFlag(t *testing.T) {
+	version := cmd("version")
+	ran := 0
+	version.run = func(context.Context, testInv, any) error { ran++; return nil }
+	tab, err := NewTable("prog", []string{"G"}, version, cmd("run"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	app := &App[testInv]{Table: tab, Stdout: &out, Stderr: &out}
+	for _, arg := range []string{"version", "--version"} {
+		if err := app.Dispatch([]string{arg}); err != nil {
+			t.Errorf("%s: %v", arg, err)
+		}
+	}
+	if ran != 2 {
+		t.Errorf("the version command ran %d times, want 2", ran)
+	}
+	if err := app.Dispatch([]string{"--version", "extra"}); ExitCode(err) != ExitUsage {
+		t.Errorf("--version extra: err = %v, want a usage error", err)
+	}
+
+	ta := newTestApp(t)
+	if err := ta.app.Dispatch([]string{"--version"}); ExitCode(err) != ExitUsage || !strings.Contains(err.Error(), `unknown command "--version"`) {
+		t.Errorf("without a version command: err = %v, want an unknown command", err)
+	}
+}
+
+func TestDispatchTerminatorKeepsFlagsAsArguments(t *testing.T) {
+	ta := newTestApp(t)
+	if err := ta.app.Dispatch([]string{"run", "--", "--no-push"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ta.ran) != 1 || ta.ran[0] != "run --no-push" || ta.push.NoPush || ta.inv.IsSet("no-push") {
+		t.Errorf("ran %q with %+v, want --no-push as the argument", ta.ran, ta.push)
+	}
+}

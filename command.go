@@ -69,7 +69,7 @@ type Validator[I any] interface {
 // Call is what the dispatcher knows about one invocation. A binary's
 // invocation type embeds it and adds what that binary's commands share.
 type Call struct {
-	// Program and Command name what ran ("j-cicd", "run"); Command is
+	// Program and Command name what ran ("prog", "run"); Command is
 	// the canonical name even if an alias was typed.
 	Program, Command string
 	// Args are the positional arguments, flags removed.
@@ -134,9 +134,13 @@ func NewTable[I any](program string, groups []string, commands ...*Command[I]) (
 	return t, nil
 }
 
-// Lookup finds a command by its name or an alias.
+// Lookup finds a command by its name or an alias. "--version" finds the
+// version command, if the table has one.
 func (t *Table[I]) Lookup(name string) (*Command[I], bool) {
 	c, ok := t.index[name]
+	if !ok && name == "--version" {
+		c, ok = t.index["version"]
+	}
 	return c, ok
 }
 
