@@ -1,6 +1,9 @@
 package cli
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Exit codes, the same for every program. They're distinct so a caller can
 // tell an invocation or config it needs to fix from a command that genuinely
@@ -21,20 +24,45 @@ type ExitError struct {
 	Err  error
 }
 
-func (e *ExitError) Error() string { return e.Err.Error() }
+func (e *ExitError) Error() string {
+	if e.Err == nil {
+		return fmt.Sprintf("exit status %d", ExitCode(e))
+	}
+	return e.Err.Error()
+}
+
 func (e *ExitError) Unwrap() error { return e.Err }
 
-// UsageError marks err as a mistake in how the command was invoked.
-func UsageError(err error) error { return &ExitError{Code: ExitUsage, Err: err} }
+// UsageError marks err as a mistake in how the command was invoked. A nil
+// err stays nil.
+func UsageError(err error) error { return withCode(ExitUsage, err) }
+
+// ConfigError marks err as a config that couldn't be loaded. A nil err stays
+// nil.
+func ConfigError(err error) error { return withCode(ExitConfig, err) }
+
+func withCode(code int, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &ExitError{Code: code, Err: err}
+}
+
+// ErrShown marks an error whose message the dispatcher already printed:
+// the program should exit with its code without logging it again.
+var ErrShown = errors.New("usage shown")
 
 // ExitCode is the status a command returning err exits with: ExitOK for
 // nil, the code of an ExitError, else ExitFailure.
+//
+// An error never exits 0: a code outside 1-255 becomes ExitFailure, since
+// the system keeps only the low 8 bits and 256 would read as success.
 func ExitCode(err error) int {
 	if err == nil {
 		return ExitOK
 	}
 	var exit *ExitError
-	if errors.As(err, &exit) {
+	if errors.As(err, &exit) && exit.Code > 0 && exit.Code <= 255 {
 		return exit.Code
 	}
 	return ExitFailure

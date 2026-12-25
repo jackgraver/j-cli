@@ -17,7 +17,9 @@ import (
 // Parsing repeatedly, peeling off one positional each time it stops, makes
 // flag position irrelevant.
 func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	// The caller reports the error, so don't let fs format its own usage.
 	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
 	// Cut at the terminator first: fs.Parse consumes a "--" without saying
 	// so, and the next round would go back to parsing flags.
 	rest, literal := splitTerminator(fs, args)

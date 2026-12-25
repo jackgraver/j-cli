@@ -4,9 +4,8 @@ import "runtime/debug"
 
 // Version returns stamped if the build set one (-ldflags "-X
 // main.version=..."), else the git revision Go recorded when it built
-// from a checkout (suffixed -dirty for uncommitted changes), else "dev".
-// That makes a plain `go build` or `go install ./cmd/...` traceable to a
-// commit with no build tooling beyond Go itself.
+// from a checkout (suffixed -dirty for uncommitted changes), else the module
+// version `go install module@version` recorded, else "dev".
 func Version(stamped string) string {
 	if stamped != "" {
 		return stamped
@@ -15,6 +14,10 @@ func Version(stamped string) string {
 	if !ok {
 		return "dev"
 	}
+	return versionFrom(info)
+}
+
+func versionFrom(info *debug.BuildInfo) string {
 	var rev string
 	var dirty bool
 	for _, s := range info.Settings {
@@ -26,6 +29,9 @@ func Version(stamped string) string {
 		}
 	}
 	if rev == "" {
+		if v := info.Main.Version; v != "" && v != "(devel)" {
+			return v
+		}
 		return "dev"
 	}
 	if len(rev) > 12 {

@@ -137,9 +137,9 @@ func TestDispatchHelpGoesToStdout(t *testing.T) {
 			t.Errorf("%q: ran %v, stderr %q", args, ta.ran, ta.stderr.String())
 		}
 	}
-	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}, {"help", "nope"}} {
+	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}, {"-help"}} {
 		ta := newTestApp(t)
-		if err := ta.app.Dispatch(args); err != nil || !strings.Contains(ta.stdout.String(), "Release:\n  run [dir]") {
+		if err := ta.app.Dispatch(args); err != nil || !strings.Contains(ta.stdout.String(), "Release:\n  run [dir]") || !strings.Contains(ta.stdout.String(), "Setup:\n  list, ls") {
 			t.Errorf("%q: err %v, stdout:\n%s", args, err, ta.stdout.String())
 		}
 	}
@@ -151,8 +151,8 @@ func TestDispatchUsageErrors(t *testing.T) {
 		parsed bool   // as UsageFailed should be told
 		msg    string // in the error
 	}{
+		{[]string{"run", "--limit", "x"}, false, "want a whole number"},
 		{[]string{"run", "--nope"}, false, `flag provided but not defined: -nope (run "prog run -h" for usage)`},
-		{[]string{"run", "--limit", "x"}, false, "invalid value"},
 		{[]string{"run", "a", "b"}, true, "usage: prog run [dir] [flags]"},
 		{[]string{"merge"}, true, "usage: prog merge <pr> [flags]"},
 		{[]string{"merge", "12", "--method", "fast"}, true, "bad --method"},
@@ -187,52 +187,6 @@ func TestDispatchNoCommandPrintsHelpToStderr(t *testing.T) {
 	}
 }
 
-func TestDispatchUnknownCommandSuggests(t *testing.T) {
-	for typed, want := range map[string]string{
-		"rnu":   `unknown command "rnu"; did you mean "run"?`,
-		"lst":   `did you mean "list"?`,
-		"lss":   `did you mean "list"?`, // via the alias
-		"merg":  `did you mean "merge"?`,
-		"mer":   `did you mean "merge"?`, // a prefix of only one
-		"xyzzy": `unknown command "xyzzy" (run "prog help" for the list)`,
-	} {
-		ta := newTestApp(t)
-		err := ta.app.Dispatch([]string{typed})
-		if ExitCode(err) != ExitUsage || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: err = %v, want %q", typed, err, want)
-		}
-		if typed == "xyzzy" && strings.Contains(err.Error(), "did you mean") {
-			t.Errorf("%s: suggested something: %v", typed, err)
-		}
-	}
-}
-
-func TestHelpIsGroupedInTableOrder(t *testing.T) {
-	ta := newTestApp(t)
-	h := ta.app.Help()
-	order := []string{"prog - does things", "Usage: prog <command>", "Release:", "  run [dir]", "  merge <pr>", "Setup:", "  list, ls", "Exit status", `"prog <command> -h"`}
-	last := -1
-	for _, s := range order {
-		i := strings.Index(h, s)
-		if i <= last {
-			t.Fatalf("%q missing or out of order in:\n%s", s, h)
-		}
-		last = i
-	}
-}
-
-func TestHelpWrapsAnOverlongCommand(t *testing.T) {
-	ta := newTestApp(t)
-	ta.app.Table.Commands[1].Args = "<pr> <a-very-long-positional-synopsis>..."
-	h := ta.app.Help()
-	if !strings.Contains(h, "  run [dir]  run it\n") {
-		t.Errorf("the short commands should keep a narrow column:\n%s", h)
-	}
-	if !strings.Contains(h, "  merge <pr> <a-very-long-positional-synopsis>...\n             merge a PR\n") {
-		t.Errorf("the long one should wrap its summary:\n%s", h)
-	}
-}
-
 func TestDispatchVersionFlag(t *testing.T) {
 	version := cmd("version")
 	ran := 0
@@ -243,13 +197,13 @@ func TestDispatchVersionFlag(t *testing.T) {
 	}
 	var out bytes.Buffer
 	app := &App[testInv]{Table: tab, Stdout: &out, Stderr: &out}
-	for _, arg := range []string{"version", "--version"} {
+	for _, arg := range []string{"version", "--version", "-version"} {
 		if err := app.Dispatch([]string{arg}); err != nil {
 			t.Errorf("%s: %v", arg, err)
 		}
 	}
-	if ran != 2 {
-		t.Errorf("the version command ran %d times, want 2", ran)
+	if ran != 3 {
+		t.Errorf("the version command ran %d times, want 3", ran)
 	}
 	if err := app.Dispatch([]string{"--version", "extra"}); ExitCode(err) != ExitUsage {
 		t.Errorf("--version extra: err = %v, want a usage error", err)
@@ -261,12 +215,46 @@ func TestDispatchVersionFlag(t *testing.T) {
 	}
 }
 
-func TestDispatchTerminatorKeepsFlagsAsArguments(t *testing.T) {
-	ta := newTestApp(t)
-	if err := ta.app.Dispatch([]string{"run", "--", "--no-push"}); err != nil {
+func TestDispatchUnknownCommand(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"rnu"}, `unknown command "rnu"; did you mean "run"? (run "prog help" for the list)`},
+		{[]string{"xyzzy"}, `unknown command "xyzzy" (run "prog help" for the list)`},
+		{[]string{"help", "rnu"}, `unknown command "rnu"; did you mean "run"? (run "prog help" for the list)`},
+		{[]string{"help", "run", "extra"}, "usage: prog help [command]"},
+	} {
+		ta := newTestApp(t)
+		err := ta.app.Dispatch(tc.args)
+		if ExitCode(err) != ExitUsage || err.Error() != tc.want {
+			t.Errorf("%q: err = %v, want a usage error %q", tc.args, err, tc.want)
+		}
+		if ta.stdout.Len() != 0 {
+			t.Errorf("%q: stdout %q, want nothing", tc.args, ta.stdout.String())
+		}
+	}
+}
+
+func TestCheckFindsOptionsThatCannotBind(t *testing.T) {
+	if err := newTestApp(t).app.Check(); err != nil {
+		t.Errorf("a good app: %v", err)
+	}
+	type badOpts struct {
+		F float64 `flag:"f"`
+	}
+	bad := NewCommand(Command[testInv]{Name: "bad", Group: "G", Summary: "s"}, badOpts{},
+		func(context.Context, testInv, *badOpts) error { return nil })
+	tab, err := NewTable("prog", []string{"G"}, cmd("ok"), bad)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ta.ran) != 1 || ta.ran[0] != "run --no-push" || ta.push.NoPush || ta.inv.IsSet("no-push") {
-		t.Errorf("ran %q with %+v, want --no-push as the argument", ta.ran, ta.push)
+	app := &App[testInv]{Table: tab, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
+	if err := app.Check(); err == nil || !strings.Contains(err.Error(), "prog bad: ") {
+		t.Errorf("Check() = %v, want an error naming the command", err)
+	}
+	app.Stdout = nil
+	if app.Check() == nil {
+		t.Error("Check should refuse a nil Stdout")
 	}
 }

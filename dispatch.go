@@ -41,35 +41,30 @@ type App[I any] struct {
 	Context func() (context.Context, context.CancelFunc)
 }
 
-// Dispatch runs the command args name. -h and help print to Stdout and
-// return nil. Any other error is the caller's to log (unless it wraps
+// Dispatch runs the command args name:
+//
+//	no arguments          program help on Stderr, ErrShown (exit 2)
+//	help, -h              program help on Stdout
+//	help <command>        that command's help on Stdout
+//	<command> ... -h      the same
+//	<command> ...         parse, App.Validate, the options' Validate, run
+//
+// Help returns nil. Any other error is the caller's to log (unless it wraps
 // ErrShown) and turn into an exit status with ExitCode: a mistake in the
-// invocation is an ExitUsage error.
+// invocation is an ExitUsage error, and the command hasn't run.
 func (a *App[I]) Dispatch(args []string) error {
-	t := a.Table
 	if len(args) == 0 {
 		fmt.Fprint(a.Stderr, a.Help())
-		return &ExitError{Code: ExitUsage, Err: ErrShown}
+		return UsageError(ErrShown)
 	}
 	if isHelpWord(args[0]) {
-		if len(args) > 1 {
-			if c, ok := t.Lookup(args[1]); ok {
-				return a.commandHelp(c)
-			}
-		}
-		fmt.Fprint(a.Stdout, a.Help())
-		return nil
+		return a.help(args[1:])
 	}
-	c, ok := t.Lookup(args[0])
-	if !ok {
-		hint := ""
-		if s := t.Suggest(args[0]); s != "" {
-			hint = fmt.Sprintf("; did you mean %q?", s)
-		}
-		return UsageError(fmt.Errorf("unknown command %q%s (run \"%s help\" for the list)", args[0], hint, t.Program))
+	c, err := a.find(args[0])
+	if err != nil {
+		return err
 	}
-
-	_, inv, opts, err := a.Parse(args)
+	inv, opts, err := a.parse(c, args[1:])
 	if errors.Is(err, flag.ErrHelp) {
 		return a.commandHelp(c)
 	}
@@ -94,12 +89,39 @@ func (a *App[I]) Parse(args []string) (*Command[I], I, any, error) {
 	if len(args) == 0 {
 		return nil, zero, nil, UsageError(errors.New("no command"))
 	}
-	c, ok := a.Table.Lookup(args[0])
-	if !ok {
-		return nil, zero, nil, UsageError(fmt.Errorf("unknown command %q", args[0]))
+	c, err := a.find(args[0])
+	if err != nil {
+		return nil, zero, nil, err
 	}
 	inv, opts, err := a.parse(c, args[1:])
 	return c, inv, opts, err
+}
+
+// Check reports mistakes in the program itself that would otherwise only
+// show once someone runs the affected command, such as options that can't
+// be bound. Dispatch doesn't call it, so it costs nothing at startup: call
+// it from a test.
+func (a *App[I]) Check() error {
+	if a.Table == nil || a.Stdout == nil || a.Stderr == nil {
+		return errors.New("App needs a Table, Stdout and Stderr")
+	}
+	var errs []error
+	for _, c := range a.Table.Commands {
+		_, err := a.Flags(c)
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func (a *App[I]) find(name string) (*Command[I], error) {
+	if c, ok := a.Table.Lookup(name); ok {
+		return c, nil
+	}
+	hint := ""
+	if s := a.Table.Suggest(name); s != "" {
+		hint = fmt.Sprintf("; did you mean %q?", s)
+	}
+	return nil, UsageError(fmt.Errorf("unknown command %q%s (run \"%s help\" for the list)", name, hint, a.Table.Program))
 }
 
 func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
@@ -107,7 +129,7 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 	fs, inv, opts, bound, err := a.bind(c, call)
 	if err != nil {
 		// A table that can't bind is a bug in the binary, not in how
-		// it was invoked, and go test catches it (see flags.Bind).
+		// it was invoked. Check finds it in a test.
 		return inv, nil, err
 	}
 	fail := func(parsed bool, err error) (I, any, error) {
@@ -185,15 +207,27 @@ func (a *App[I]) Flags(c *Command[I]) ([]flags.Flag, error) {
 	return bound, err
 }
 
+func (a *App[I]) help(args []string) error {
+	switch len(args) {
+	case 0:
+		_, err := fmt.Fprint(a.Stdout, a.Help())
+		return err
+	case 1:
+		c, err := a.find(args[0])
+		if err != nil {
+			return err
+		}
+		return a.commandHelp(c)
+	default:
+		return UsageError(fmt.Errorf("usage: %s help [command]", a.Table.Program))
+	}
+}
+
 func (a *App[I]) commandHelp(c *Command[I]) error {
 	text, err := a.CommandHelp(c)
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(a.Stdout, text)
-	return nil
+	_, err = fmt.Fprint(a.Stdout, text)
+	return err
 }
-
-// ErrShown marks an error whose message the dispatcher already printed:
-// the binary should exit with its code without logging it again.
-var ErrShown = errors.New("usage shown")

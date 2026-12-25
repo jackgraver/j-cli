@@ -41,9 +41,13 @@ os.Exit(cli.ExitCode(err))
 
 - Flags may come before, after or between arguments, with one dash or two.
   `--` ends them: everything after it is an argument.
-- `-h`/`--help` and `help [command]` print help to stdout and exit 0.
+- `-h`/`--help` and `help [command]` print help to stdout and exit 0. Help for
+  an unknown command is a usage error.
 - A program with a `version` command also answers to `--version`.
-- Exit status: 0 success, 1 failure, 2 usage error, 3 config error.
+- Exit status: 0 success, 1 failure, 2 usage error, 3 config error. An error
+  never exits 0.
+- Call `app.Check()` from a test in each program. It catches options that can't
+  be bound, which otherwise only show when that command is run.
 
 ## Layout
 

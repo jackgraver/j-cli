@@ -1,12 +1,18 @@
 // Package suggest finds the name a mistyped one was probably meant to be.
 package suggest
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+// maxEdits is how far from a name a typo may be and still suggest it.
+const maxEdits = 2
 
 // Closest is the candidate nearest to typed. Each candidate is a name
 // followed by its aliases, and the result is always a name: the only one
 // typed is a prefix of ("hist"), else the one whose name or alias is nearest
-// within two edits, a swap of neighbours counting as one ("rnu"). "" if
+// within maxEdits, a swap of neighbours counting as one ("rnu"). "" if
 // nothing is close.
 func Closest(typed string, candidates [][]string) string {
 	if typed == "" {
@@ -21,9 +27,15 @@ func Closest(typed string, candidates [][]string) string {
 	if len(prefixed) == 1 {
 		return prefixed[0]
 	}
-	best, bestDist := "", 3
+	best, bestDist := "", maxEdits+1
+	typedLen := utf8.RuneCountInString(typed)
 	for _, names := range candidates {
 		for _, n := range names {
+			// The distance is at least the difference in length, and
+			// computing it for a huge argument is slow.
+			if diff := typedLen - utf8.RuneCountInString(n); diff > maxEdits || diff < -maxEdits {
+				continue
+			}
 			// Below len(typed): two edits turn any two-letter word
 			// into any other.
 			if d := editDistance(typed, n); d < bestDist && d < len(typed) {

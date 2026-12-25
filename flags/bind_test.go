@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -86,6 +87,29 @@ func TestBindRejects(t *testing.T) {
 		fs.SetOutput(io.Discard)
 		if _, err := Bind(fs, opts); err == nil {
 			t.Errorf("%s: Bind(%s) succeeded", name, reflect.TypeOf(opts))
+		}
+	}
+}
+
+func TestIntFlagsAreDecimal(t *testing.T) {
+	for arg, want := range map[string]string{
+		"010": "10", "-3": "-3",
+		"0x10": "error", "1.5": "error", "": "error", "99999999999999999999": "error",
+	} {
+		var o struct {
+			N int `flag:"n"`
+		}
+		fs := flag.NewFlagSet("x", flag.ContinueOnError)
+		if _, err := Bind(fs, &o); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Parse(fs, []string{"-n", arg})
+		got := strconv.Itoa(o.N)
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("-n %q: got %s, want %s", arg, got, want)
 		}
 	}
 }

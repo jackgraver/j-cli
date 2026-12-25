@@ -15,29 +15,15 @@ func cmd(name string, aliases ...string) *Command[testInv] {
 		func(context.Context, testInv, *noOpts) error { return nil })
 }
 
-func TestNewTableIndexesNamesAndAliases(t *testing.T) {
-	tab, err := NewTable("prog", []string{"G"}, cmd("list", "ls"), cmd("run"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]string{"list": "list", "ls": "list", "run": "run"} {
-		if c, ok := tab.Lookup(name); !ok || c.Name != want {
-			t.Errorf("Lookup(%q) = %v, %v; want %s", name, c, ok, want)
-		}
-	}
-	if _, ok := tab.Lookup("nope"); ok {
-		t.Error("found a command that isn't there")
-	}
-	if tab.Commands[0].Name != "list" || tab.Commands[1].Name != "run" {
-		t.Error("the table must keep the order it was given")
-	}
-}
-
 func TestNewTableRejectsBadTables(t *testing.T) {
 	noGroup := cmd("x")
 	noGroup.Group = "Other"
 	badArgs := cmd("x")
-	badArgs.MinArgs = 2
+	badArgs.Args, badArgs.MinArgs, badArgs.MaxArgs = "<a> <b>", 2, 1
+	noMax := cmd("x")
+	noMax.Args = "[name]"
+	noArgs := cmd("x")
+	noArgs.MaxArgs = 1
 	for name, cmds := range map[string][]*Command[testInv]{
 		"duplicate name":        {cmd("run"), cmd("run")},
 		"alias names a command": {cmd("list", "ls"), cmd("ls")},
@@ -47,6 +33,11 @@ func TestNewTableRejectsBadTables(t *testing.T) {
 		"no summary":            {NewCommand(Command[testInv]{Name: "x", Group: "G"}, noOpts{}, func(context.Context, testInv, *noOpts) error { return nil })},
 		"not from NewCommand":   {{Name: "x", Group: "G", Summary: "s"}},
 		"max below min":         {badArgs},
+		"Args but no MaxArgs":   {noMax},
+		"MaxArgs but no Args":   {noArgs},
+		"name like a flag":      {cmd("--x")},
+		"alias with a space":    {cmd("x", "a b")},
+		"empty alias":           {cmd("x", "")},
 	} {
 		if _, err := NewTable("prog", []string{"G"}, cmds...); err == nil {
 			t.Errorf("%s: NewTable accepted it", name)

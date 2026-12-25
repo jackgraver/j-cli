@@ -1,6 +1,7 @@
 package flags
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"reflect"
@@ -63,6 +64,9 @@ func dashed(name string) string {
 // carry what validation works out. Only bool, string and int fields are
 // supported; anything else, an unexported tagged field or a name fs
 // already has is an error rather than a flag that silently isn't there.
+//
+// As in the flag package, a bool flag takes a value only after "=": in
+// "--push false", false is a positional.
 func Bind(fs *flag.FlagSet, opts any) ([]Flag, error) {
 	v := reflect.ValueOf(opts)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
@@ -120,7 +124,7 @@ func Bind(fs *flag.FlagSet, opts any) ([]Flag, error) {
 				f.Default = strconv.Itoa(*p)
 			}
 			for _, n := range names {
-				fs.IntVar(p, n, *p, f.Help)
+				fs.Var((*decimal)(p), n, f.Help)
 			}
 		default:
 			return nil, fmt.Errorf("bind flags: %s: unsupported type %s (use bool, string or int)", where, field.Type)
@@ -128,4 +132,19 @@ func Bind(fs *flag.FlagSet, opts any) ([]Flag, error) {
 		flags = append(flags, f)
 	}
 	return flags, nil
+}
+
+// decimal is an int flag read in base 10 only. flag.IntVar also takes Go's
+// prefixes, so it silently reads "010" as 8.
+type decimal int
+
+func (d *decimal) String() string { return strconv.Itoa(int(*d)) }
+
+func (d *decimal) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return errors.New("want a whole number")
+	}
+	*d = decimal(n)
+	return nil
 }

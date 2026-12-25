@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 )
 
 // Command describes one subcommand: what it's called, where it sits in
@@ -104,8 +105,9 @@ type Table[I any] struct {
 	index    map[string]*Command[I]
 }
 
-// NewTable indexes commands, refusing a name or alias used twice, a
-// command without a name or summary, and a group help wouldn't list.
+// NewTable indexes commands, refusing a name or alias used twice or that
+// can't be typed as one, a command without a name or summary, positionals
+// that Args and MaxArgs disagree on, and a group help wouldn't list.
 func NewTable[I any](program string, groups []string, commands ...*Command[I]) (*Table[I], error) {
 	t := &Table[I]{Program: program, Groups: groups, Commands: commands, index: map[string]*Command[I]{}}
 	for _, c := range commands {
@@ -121,7 +123,13 @@ func NewTable[I any](program string, groups []string, commands ...*Command[I]) (
 		if c.MaxArgs < c.MinArgs {
 			return nil, fmt.Errorf("%s %s: MaxArgs %d < MinArgs %d", program, c.Name, c.MaxArgs, c.MinArgs)
 		}
+		if (c.Args == "") != (c.MaxArgs == 0) {
+			return nil, fmt.Errorf("%s %s: Args %q doesn't match MaxArgs %d", program, c.Name, c.Args, c.MaxArgs)
+		}
 		for _, n := range c.names() {
+			if n == "" || n[0] == '-' || strings.ContainsAny(n, " \t\n") {
+				return nil, fmt.Errorf("%s %s: bad command name %q", program, c.Name, n)
+			}
 			if other, dup := t.index[n]; dup {
 				return nil, fmt.Errorf("%s: %q names both %s and %s", program, n, other.Name, c.Name)
 			}
@@ -138,7 +146,7 @@ func NewTable[I any](program string, groups []string, commands ...*Command[I]) (
 // version command, if the table has one.
 func (t *Table[I]) Lookup(name string) (*Command[I], bool) {
 	c, ok := t.index[name]
-	if !ok && name == "--version" {
+	if !ok && (name == "--version" || name == "-version") {
 		c, ok = t.index["version"]
 	}
 	return c, ok
@@ -146,4 +154,4 @@ func (t *Table[I]) Lookup(name string) (*Command[I], bool) {
 
 // isHelpWord reports whether a first argument asks for the program's
 // help rather than naming a command.
-func isHelpWord(s string) bool { return s == "help" || s == "-h" || s == "--help" }
+func isHelpWord(s string) bool { return s == "help" || s == "-h" || s == "--help" || s == "-help" }
