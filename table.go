@@ -9,7 +9,7 @@ import (
 )
 
 // Table is a binary's commands, in the order help lists them. Make one with
-// NewTable.
+// NewTable or NewSingle.
 type Table[I any] struct {
 	// Program is the binary's name, as usage lines spell it.
 	Program string
@@ -20,6 +20,8 @@ type Table[I any] struct {
 	index    map[string]*Command[I]
 	// path is the group this is the table of, "" for the program's.
 	path string
+	// single is the command of a NewSingle table.
+	single *Command[I]
 }
 
 // NewTable indexes commands and those in their groups, refusing a name or
@@ -28,6 +30,22 @@ type Table[I any] struct {
 // a group that takes anything itself, and a Group help wouldn't list.
 func NewTable[I any](program string, groups []string, commands ...*Command[I]) (*Table[I], error) {
 	return newTable(program, "", groups, commands)
+}
+
+// NewSingle is the table of a program that is one command, run without
+// naming it: "prog [path...] [flags]". Every word is an argument, "help" and
+// "version" included; only -h and --help print help. command has no Name,
+// Aliases or Group.
+func NewSingle[I any](program string, command *Command[I]) (*Table[I], error) {
+	if command.Name != "" || len(command.Aliases) > 0 || command.Group != "" || command.subs != nil {
+		return nil, fmt.Errorf("%s: a program's single command has no Name, Aliases, Group or commands of its own", program)
+	}
+	named := *command
+	named.Name = program
+	if err := named.check([]string{""}); err != nil {
+		return nil, fmt.Errorf("%s: %w", program, err)
+	}
+	return &Table[I]{Program: program, Groups: []string{""}, Commands: []*Command[I]{command}, single: command}, nil
 }
 
 func newTable[I any](program, path string, groups []string, commands []*Command[I]) (*Table[I], error) {

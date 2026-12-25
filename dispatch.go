@@ -19,7 +19,8 @@ import (
 // on the way to a command.
 type App[I any] struct {
 	Table *Table[I]
-	// Intro and Outro frame the command list in the program's help.
+	// Intro and Outro frame the command list in the program's help. A
+	// NewSingle program has no list: use the command's Details.
 	Intro, Outro string
 	// Stdout gets help that was asked for (-h, help); Stderr gets
 	// usage mistakes the dispatcher reports itself. Main sets them if nil.
@@ -64,6 +65,8 @@ type App[I any] struct {
 //	<command> ... -h      the same
 //	<command> ...         parse, environment, count the positionals,
 //	                      App.Validate, the options' Validate, run
+//
+// In a NewSingle program all of args are the command's, as in the last two.
 //
 // Help returns nil. Any other error is the caller's to log (unless it wraps
 // ErrShown) and turn into an exit status with ExitCode: a mistake in the
@@ -147,7 +150,10 @@ type route[I any] struct {
 }
 
 func (a *App[I]) route(args []string) (route[I], error) {
-	r := route[I]{table: a.Table, rest: args}
+	r := route[I]{table: a.Table, command: a.Table.single, rest: args}
+	if r.command != nil {
+		return r, nil
+	}
 	for r.command == nil && len(r.rest) > 0 {
 		word := r.rest[0]
 		if isHelpWord(word) {

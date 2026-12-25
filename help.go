@@ -8,7 +8,16 @@ import (
 // Help is the program's help: Intro, the commands grouped in the table's
 // order, then Outro. It's generated from the table, so a command can't be
 // missing from it.
-func (a *App[I]) Help() string { return a.tableHelp(a.Table, nil) }
+//
+// For a NewSingle program it's the command's help, or "" if its options can't
+// be bound (see Check).
+func (a *App[I]) Help() string {
+	if c := a.Table.single; c != nil {
+		text, _ := a.CommandHelp(c)
+		return text
+	}
+	return a.tableHelp(a.Table, nil)
+}
 
 func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
 	prog := join(a.Table.Program, t.path)
@@ -82,7 +91,7 @@ func listSummary[I any](c *Command[I]) string {
 	return c.Summary + " (" + strings.Join(names, ", ") + ")"
 }
 
-// CommandHelp is c's help: its usage line, summary, aliases and every
+// CommandHelp is c's help: its usage line, summary, details, aliases and every
 // flag it takes with its description and default, or a group's commands.
 func (a *App[I]) CommandHelp(c *Command[I]) (string, error) {
 	if c.table != nil {
@@ -106,6 +115,9 @@ func (a *App[I]) CommandHelp(c *Command[I]) (string, error) {
 
 func writeAbout[I any](b *strings.Builder, c *Command[I]) {
 	fmt.Fprintf(b, "\n%s\n", c.Summary)
+	if c.Details != "" {
+		fmt.Fprintf(b, "\n%s\n", strings.Trim(c.Details, "\n"))
+	}
 	if len(c.Aliases) > 0 {
 		fmt.Fprintf(b, "\nAliases: %s\n", strings.Join(c.Aliases, ", "))
 	}
