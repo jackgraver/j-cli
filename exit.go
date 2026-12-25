@@ -74,9 +74,9 @@ func Hint(err error) string {
 	return ""
 }
 
-// ErrShown marks an error whose message the dispatcher already printed:
-// the program should exit with its code without logging it again.
-var ErrShown = errors.New("usage shown")
+// ErrShown marks an error that has already been reported, by the dispatcher
+// or the command: the program should exit with its code and print nothing.
+var ErrShown = errors.New("already reported")
 
 // ExitCode is the status a command returning err exits with: ExitOK for
 // nil, the code of an ExitError, else ExitFailure.

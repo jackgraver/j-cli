@@ -3,6 +3,8 @@
 // invocation and runs its command (App), generated help, the exit codes and
 // ExitError. Package flags binds each command's options.
 //
-// It writes only to the io.Writers it is given; reaching for os.Stdout,
-// logging and calling os.Exit stay in each program's package main.
+// It writes only to the io.Writers it is given. App.Main is the exception:
+// it connects a program to the process's arguments, streams and exit status.
+//
+// Packages guide and output are optional conventions on top.
 package cli

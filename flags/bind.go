@@ -11,20 +11,20 @@ import (
 // which flags an invocation set.
 type Flag struct {
 	// Names is the flag's name followed by its aliases ("verbose", "v").
-	Names []string
+	Names []string `json:"names"`
 	// Value names the flag's argument in help ("path"); "" for a bool.
-	Value string
-	Help  string
+	Value string `json:"value,omitempty"`
+	Help  string `json:"help,omitempty"`
 	// Default is the preset value as help shows it; "" when it's the
 	// zero value, which help doesn't mention, or a secret.
-	Default string
+	Default string `json:"default,omitempty"`
 	// Env is the environment variable that sets the flag when the command
 	// line doesn't, or "".
-	Env string
+	Env string `json:"env,omitempty"`
 	// Secret flags never have a value printed, in help or in errors.
-	Secret bool
+	Secret bool `json:"secret,omitempty"`
 	// Repeatable flags collect every value they are given.
-	Repeatable bool
+	Repeatable bool `json:"repeatable,omitempty"`
 }
 
 // Synopsis is how help spells the flag: "-v, --verbose" or "--tail N".
@@ -142,7 +142,7 @@ func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Fl
 		return f, fmt.Errorf("a bool flag takes no value")
 	}
 	if f.Value == "" {
-		f.Value = val.label
+		f.Value = val.defaultLabel
 	}
 	if val.isBool {
 		f.Value = ""
