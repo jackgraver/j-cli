@@ -45,6 +45,12 @@ os.Exit(cli.ExitCode(err))
 - A program with a `version` command also answers to `--version`.
 - Exit status: 0 success, 1 failure, 2 usage error, 3 config error.
 
+## Layout
+
+- `.` (package `cli`): command table, dispatch, help, exit codes, version.
+- `flags/`: flags from tagged structs, and flag and argument parsing.
+- `internal/suggest/`: "did you mean" matching.
+
 ## Scope
 
 In: command table and nesting, flag and argument parsing, validation,

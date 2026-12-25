@@ -1,4 +1,4 @@
-package cli
+package flags
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestParseInterleaved(t *testing.T) {
+func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		args string
 		want string // the positionals
@@ -41,7 +41,7 @@ func TestParseInterleaved(t *testing.T) {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
 		x := fs.Bool("x", false, "")
 		sep := fs.String("sep", "", "")
-		got, err := ParseInterleaved(fs, strings.Fields(tc.args))
+		got, err := Parse(fs, strings.Fields(tc.args))
 		if err != nil {
 			t.Errorf("%q: %v", tc.args, err)
 			continue
@@ -52,7 +52,7 @@ func TestParseInterleaved(t *testing.T) {
 	}
 }
 
-func TestParseInterleavedErrors(t *testing.T) {
+func TestParseErrors(t *testing.T) {
 	for args, want := range map[string]string{
 		"a --nope":       "not defined: -nope",
 		"--nope -- a":    "not defined: -nope",
@@ -63,13 +63,13 @@ func TestParseInterleavedErrors(t *testing.T) {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
 		fs.Bool("x", false, "")
 		fs.String("sep", "", "")
-		if got, err := ParseInterleaved(fs, strings.Fields(args)); err == nil || !strings.Contains(err.Error(), want) {
+		if got, err := Parse(fs, strings.Fields(args)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %q, %v; want an error containing %q", args, got, err, want)
 		}
 	}
 	for _, args := range []string{"-h", "a --help", "a -h -- b"} {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
-		if _, err := ParseInterleaved(fs, strings.Fields(args)); !errors.Is(err, flag.ErrHelp) {
+		if _, err := Parse(fs, strings.Fields(args)); !errors.Is(err, flag.ErrHelp) {
 			t.Errorf("%q: err = %v, want flag.ErrHelp", args, err)
 		}
 	}

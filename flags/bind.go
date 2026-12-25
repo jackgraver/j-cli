@@ -1,4 +1,4 @@
-package cli
+package flags
 
 import (
 	"flag"
@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Flag describes one flag BindFlags registered, for help and for telling
+// Flag describes one flag Bind registered, for help and for telling
 // which flags an invocation set.
 type Flag struct {
 	// Names is the flag's name followed by its aliases ("verbose", "v").
@@ -47,7 +47,7 @@ func dashed(name string) string {
 	return "--" + name
 }
 
-// BindFlags registers a flag on fs for every tagged field of the struct
+// Bind registers a flag on fs for every tagged field of the struct
 // opts points to, so a command declares its flags as data:
 //
 //	type runOpts struct {
@@ -58,12 +58,12 @@ func dashed(name string) string {
 //
 // The tag's first name is the flag, any others are aliases for it; value
 // names the argument in help (default: the field's type). The field's
-// value when BindFlags runs is the flag's default, and parsing writes
+// value when Bind runs is the flag's default, and parsing writes
 // straight into the field. Untagged fields are left alone, so options can
 // carry what validation works out. Only bool, string and int fields are
 // supported; anything else, an unexported tagged field or a name fs
 // already has is an error rather than a flag that silently isn't there.
-func BindFlags(fs *flag.FlagSet, opts any) ([]Flag, error) {
+func Bind(fs *flag.FlagSet, opts any) ([]Flag, error) {
 	v := reflect.ValueOf(opts)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
 		return nil, fmt.Errorf("bind flags: want a pointer to a struct, got %T", opts)

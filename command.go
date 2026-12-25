@@ -43,7 +43,7 @@ type Command[I any] struct {
 
 // NewCommand completes c with its options and the function that runs it.
 // defaults is the options as they are before any flag is parsed: each
-// tagged field's value is that flag's default (see BindFlags). run stays
+// tagged field's value is that flag's default (see flags.Bind). run stays
 // typed: it gets *O, not an any to assert on.
 //
 // If *O has a Validate(I) error method (see Validator), it runs after

@@ -1,4 +1,4 @@
-package cli
+package flags
 
 import (
 	"flag"
@@ -16,10 +16,10 @@ type bindOpts struct {
 	derived int    // untagged: not a flag
 }
 
-func TestBindFlagsParsesIntoTheStruct(t *testing.T) {
+func TestBindParsesIntoTheStruct(t *testing.T) {
 	o := bindOpts{Method: "merge", Limit: 20}
 	fs := flag.NewFlagSet("x", flag.ContinueOnError)
-	flags, err := BindFlags(fs, &o)
+	flags, err := Bind(fs, &o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestBindFlagsParsesIntoTheStruct(t *testing.T) {
 	}
 }
 
-func TestBindFlagsRejects(t *testing.T) {
+func TestBindRejects(t *testing.T) {
 	cases := map[string]any{
 		"not a pointer": bindOpts{},
 		"not a struct":  new(int),
@@ -84,8 +84,8 @@ func TestBindFlagsRejects(t *testing.T) {
 	for name, opts := range cases {
 		fs := flag.NewFlagSet("x", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
-		if _, err := BindFlags(fs, opts); err == nil {
-			t.Errorf("%s: BindFlags(%s) succeeded", name, reflect.TypeOf(opts))
+		if _, err := Bind(fs, opts); err == nil {
+			t.Errorf("%s: Bind(%s) succeeded", name, reflect.TypeOf(opts))
 		}
 	}
 }

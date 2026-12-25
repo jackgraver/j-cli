@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+
+	"github.com/jackgraver/j-cli/flags"
 )
 
 // App runs a binary's commands from its Table: it finds the command,
@@ -20,7 +22,7 @@ type App[I any] struct {
 	// usage mistakes the dispatcher reports itself.
 	Stdout, Stderr io.Writer
 	// Shared makes the invocation for cmd around call, and returns the
-	// structs holding the shared flags cmd takes, for BindFlags to bind
+	// structs holding the shared flags cmd takes, for flags.Bind to bind
 	// next to the command's own options. Nil means no shared flags and
 	// a zero invocation.
 	Shared func(cmd *Command[I], call *Call) (I, []any)
@@ -102,10 +104,10 @@ func (a *App[I]) Parse(args []string) (*Command[I], I, any, error) {
 
 func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 	call := &Call{Program: a.Table.Program, Command: c.Name, Stdout: a.Stdout, Stderr: a.Stderr}
-	fs, inv, opts, flags, err := a.bind(c, call)
+	fs, inv, opts, bound, err := a.bind(c, call)
 	if err != nil {
 		// A table that can't bind is a bug in the binary, not in how
-		// it was invoked, and go test catches it (see BindFlags).
+		// it was invoked, and go test catches it (see flags.Bind).
 		return inv, nil, err
 	}
 	fail := func(parsed bool, err error) (I, any, error) {
@@ -118,7 +120,7 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 		return inv, nil, err
 	}
 
-	positional, err := ParseInterleaved(fs, args)
+	positional, err := flags.Parse(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return inv, nil, err
 	}
@@ -126,12 +128,12 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 		return fail(false, fmt.Errorf("%w (run \"%s %s -h\" for usage)", err, a.Table.Program, c.Name))
 	}
 	if len(positional) < c.MinArgs || len(positional) > c.MaxArgs {
-		return fail(true, fmt.Errorf("usage: %s", synopsis(a.Table.Program, c, len(flags) > 0)))
+		return fail(true, fmt.Errorf("usage: %s", synopsis(a.Table.Program, c, len(bound) > 0)))
 	}
 	call.Args = positional
 
 	canonical := map[string]string{}
-	for _, f := range flags {
+	for _, f := range bound {
 		for _, n := range f.Names {
 			canonical[n] = f.Names[0]
 		}
@@ -155,7 +157,7 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 
 // bind makes c's flag set, its invocation and options, and binds the
 // shared flags and then the command's own onto the set.
-func (a *App[I]) bind(c *Command[I], call *Call) (*flag.FlagSet, I, any, []Flag, error) {
+func (a *App[I]) bind(c *Command[I], call *Call) (*flag.FlagSet, I, any, []flags.Flag, error) {
 	var inv I
 	var shared []any
 	if a.Shared != nil {
@@ -163,24 +165,24 @@ func (a *App[I]) bind(c *Command[I], call *Call) (*flag.FlagSet, I, any, []Flag,
 	}
 	fs := flag.NewFlagSet(c.Name, flag.ContinueOnError)
 	opts := c.newOpts()
-	var flags []Flag
+	var bound []flags.Flag
 	// The command's own first: help lists what's particular to it
 	// before what every similar command takes.
 	for _, o := range append([]any{opts}, shared...) {
-		f, err := BindFlags(fs, o)
+		f, err := flags.Bind(fs, o)
 		if err != nil {
 			return nil, inv, nil, nil, fmt.Errorf("%s %s: %w", a.Table.Program, c.Name, err)
 		}
-		flags = append(flags, f...)
+		bound = append(bound, f...)
 	}
-	return fs, inv, opts, flags, nil
+	return fs, inv, opts, bound, nil
 }
 
 // Flags are the flags c takes, its own and the shared ones, as help
 // lists them. An error means the command's options can't be bound.
-func (a *App[I]) Flags(c *Command[I]) ([]Flag, error) {
-	_, _, _, flags, err := a.bind(c, &Call{Program: a.Table.Program, Command: c.Name, Stdout: io.Discard, Stderr: io.Discard})
-	return flags, err
+func (a *App[I]) Flags(c *Command[I]) ([]flags.Flag, error) {
+	_, _, _, bound, err := a.bind(c, &Call{Program: a.Table.Program, Command: c.Name, Stdout: io.Discard, Stderr: io.Discard})
+	return bound, err
 }
 
 func (a *App[I]) commandHelp(c *Command[I]) error {

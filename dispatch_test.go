@@ -221,17 +221,6 @@ func TestHelpIsGroupedInTableOrder(t *testing.T) {
 	}
 }
 
-func TestEditDistance(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want int
-	}{{"run", "run", 0}, {"rnu", "run", 1}, {"rn", "run", 1}, {"logs", "log", 1}, {"abc", "xyz", 3}, {"", "ab", 2}} {
-		if got := editDistance(tc.a, tc.b); got != tc.want {
-			t.Errorf("editDistance(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
-		}
-	}
-}
-
 func TestHelpWrapsAnOverlongCommand(t *testing.T) {
 	ta := newTestApp(t)
 	ta.app.Table.Commands[1].Args = "<pr> <a-very-long-positional-synopsis>..."

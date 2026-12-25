@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"strings"
+
+	"github.com/jackgraver/j-cli/internal/suggest"
 )
 
 // Help is the program's help: Intro, the commands grouped in the table's
@@ -99,59 +101,11 @@ func synopsis[I any](program string, c *Command[I], hasFlags bool) string {
 }
 
 // Suggest is the command name closest to a mistyped one, for "did you
-// mean": the only command name it's a prefix of ("hist"), else the
-// nearest name or alias within two edits, a swap of neighbours counting as
-// one ("rnu"). "" if nothing is close.
+// mean", or "" if nothing is close.
 func (t *Table[I]) Suggest(typed string) string {
-	if typed == "" {
-		return ""
+	names := make([][]string, len(t.Commands))
+	for i, c := range t.Commands {
+		names[i] = c.names()
 	}
-	var prefixed []string
-	for _, c := range t.Commands {
-		if strings.HasPrefix(c.Name, typed) {
-			prefixed = append(prefixed, c.Name)
-		}
-	}
-	if len(prefixed) == 1 {
-		return prefixed[0]
-	}
-	best, bestDist := "", 3
-	for _, c := range t.Commands {
-		for _, n := range c.names() {
-			// Below len(typed): two edits turn any two-letter word
-			// into any other.
-			if d := editDistance(typed, n); d < bestDist && d < len(typed) {
-				best, bestDist = c.Name, d
-			}
-		}
-	}
-	return best
-}
-
-// editDistance is the optimal string alignment distance between a and b:
-// insertions, deletions, substitutions and swaps of adjacent characters,
-// which is how command names usually get mistyped ("rnu").
-func editDistance(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	d := make([][]int, len(ra)+1)
-	for i := range d {
-		d[i] = make([]int, len(rb)+1)
-		d[i][0] = i
-	}
-	for j := range d[0] {
-		d[0][j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
-			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
-				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
-			}
-		}
-	}
-	return d[len(ra)][len(rb)]
+	return suggest.Closest(typed, names)
 }

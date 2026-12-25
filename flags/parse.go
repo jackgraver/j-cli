@@ -1,4 +1,4 @@
-package cli
+package flags
 
 import (
 	"flag"
@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// ParseInterleaved parses args against fs, allowing flags on either side
+// Parse parses args against fs, allowing flags on either side
 // of (and between) positional arguments, and returns the positionals in
 // order. Everything after a "--" is positional, whatever it looks like.
 // flag.ErrHelp is returned as-is so the caller can print usage.
@@ -16,7 +16,7 @@ import (
 // unconsumed and silently discarded: `prog run . --no-push` would push.
 // Parsing repeatedly, peeling off one positional each time it stops, makes
 // flag position irrelevant.
-func ParseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
+func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	fs.SetOutput(io.Discard)
 	// Cut at the terminator first: fs.Parse consumes a "--" without saying
 	// so, and the next round would go back to parsing flags.
