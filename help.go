@@ -3,22 +3,26 @@ package cli
 import (
 	"fmt"
 	"strings"
-
-	"github.com/jackgraver/j-cli/internal/suggest"
 )
 
 // Help is the program's help: Intro, the commands grouped in the table's
 // order, then Outro. It's generated from the table, so a command can't be
 // missing from it.
-func (a *App[I]) Help() string {
-	t := a.Table
+func (a *App[I]) Help() string { return a.tableHelp(a.Table, nil) }
+
+// tableHelp is the help of the program, or of the group whose table t is.
+func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
+	prog := join(a.Table.Program, t.path)
 	var b strings.Builder
-	if a.Intro != "" {
+	if group == nil && a.Intro != "" {
 		b.WriteString(strings.TrimRight(a.Intro, "\n") + "\n\n")
 	}
-	fmt.Fprintf(&b, "Usage: %s <command> [arguments] [flags]\n", t.Program)
+	fmt.Fprintf(&b, "Usage: %s <command> [arguments] [flags]\n", prog)
+	if group != nil {
+		writeAbout(&b, group)
+	}
 
-	// One column width for every group, so the summaries line up; a
+	// One column width for every section, so the summaries line up; a
 	// command too long for it gets its summary on the next line rather
 	// than pushing every other one across the screen.
 	width := 0
@@ -34,78 +38,95 @@ func (a *App[I]) Help() string {
 				continue
 			}
 			if col := commandColumn(c); len(col) > width {
-				lines = append(lines, "  "+col, fmt.Sprintf("  %-*s  %s", width, "", c.Summary))
+				lines = append(lines, "  "+col, fmt.Sprintf("  %-*s  %s", width, "", listSummary(c)))
 			} else {
-				lines = append(lines, fmt.Sprintf("  %-*s  %s", width, col, c.Summary))
+				lines = append(lines, fmt.Sprintf("  %-*s  %s", width, col, listSummary(c)))
 			}
+		}
+		if g == "" {
+			g = "Commands"
 		}
 		if len(lines) > 0 {
 			fmt.Fprintf(&b, "\n%s:\n%s\n", g, strings.Join(lines, "\n"))
 		}
 	}
-	if a.Outro != "" {
+	if group == nil && a.Outro != "" {
 		b.WriteString("\n" + strings.TrimRight(a.Outro, "\n") + "\n")
 	}
-	fmt.Fprintf(&b, "\nRun \"%s <command> -h\" (or \"%s help <command>\") for a command's flags.\n", t.Program, t.Program)
+	fmt.Fprintf(&b, "\nRun \"%s <command> -h\" (or \"%s <command>\") for a command's flags.\n", prog, join(a.Table.Program, "help", t.path))
 	return b.String()
 }
 
 // maxColumn is the widest the command column of the program's help gets.
 const maxColumn = 28
 
-// commandColumn is a command as the program's help lists it: its names
+// commandColumn is a command as a list of commands shows it: its names
 // and positionals, "remove, rm <name>".
 func commandColumn[I any](c *Command[I]) string {
 	s := strings.Join(c.names(), ", ")
+	if c.subs != nil {
+		s += " <command>"
+	}
 	if c.Args != "" {
 		s += " " + c.Args
 	}
 	return s
 }
 
+// listSummary is c's summary, naming a group's commands too so that one look
+// at the program's help finds them.
+func listSummary[I any](c *Command[I]) string {
+	if c.subs == nil {
+		return c.Summary
+	}
+	names := make([]string, len(c.subs))
+	for i, sub := range c.subs {
+		names[i] = sub.Name
+	}
+	return c.Summary + " (" + strings.Join(names, ", ") + ")"
+}
+
 // CommandHelp is c's help: its usage line, summary, aliases and every
-// flag it takes with its description and default.
+// flag it takes with its description and default, or a group's commands.
 func (a *App[I]) CommandHelp(c *Command[I]) (string, error) {
+	if c.table != nil {
+		return a.tableHelp(c.table, c), nil
+	}
 	flags, err := a.Flags(c)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Usage: %s\n\n%s\n", synopsis(a.Table.Program, c, len(flags) > 0), c.Summary)
-	if len(c.Aliases) > 0 {
-		fmt.Fprintf(&b, "\nAliases: %s\n", strings.Join(c.Aliases, ", "))
-	}
+	fmt.Fprintf(&b, "Usage: %s\n", synopsis(a.Table.Program, c, len(flags) > 0))
+	writeAbout(&b, c)
 	if len(flags) > 0 {
 		b.WriteString("\nFlags:\n")
 		for _, f := range flags {
-			help := f.Help
-			if f.Default != "" {
-				help += " (default " + f.Default + ")"
-			}
-			fmt.Fprintf(&b, "  %s\n        %s\n", f.Synopsis(), help)
+			fmt.Fprintf(&b, "  %s\n        %s\n", f.Synopsis(), f.Description())
 		}
 	}
 	return b.String(), nil
 }
 
-// synopsis is c's usage line: "prog logs <run-id|name> [flags]".
+func writeAbout[I any](b *strings.Builder, c *Command[I]) {
+	fmt.Fprintf(b, "\n%s\n", c.Summary)
+	if len(c.Aliases) > 0 {
+		fmt.Fprintf(b, "\nAliases: %s\n", strings.Join(c.Aliases, ", "))
+	}
+}
+
+// synopsis is c's usage line: "prog logs <run-id|name> [flags]". Flags come
+// first for a command that ends in free text, where they'd be text.
 func synopsis[I any](program string, c *Command[I], hasFlags bool) string {
-	s := program + " " + c.Name
+	s := join(program, c.Path())
+	if hasFlags && c.TextAfter > 0 {
+		s += " [flags]"
+	}
 	if c.Args != "" {
 		s += " " + c.Args
 	}
-	if hasFlags {
+	if hasFlags && c.TextAfter == 0 {
 		s += " [flags]"
 	}
 	return s
-}
-
-// Suggest is the command name closest to a mistyped one, for "did you
-// mean", or "" if nothing is close.
-func (t *Table[I]) Suggest(typed string) string {
-	names := make([][]string, len(t.Commands))
-	for i, c := range t.Commands {
-		names[i] = c.names()
-	}
-	return suggest.Closest(typed, names)
 }

@@ -54,11 +54,11 @@ func TestParse(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for args, want := range map[string]string{
-		"a --nope":       "not defined: -nope",
-		"--nope -- a":    "not defined: -nope",
+		"a --nope":       "unknown flag --nope",
+		"--nope -- a":    "unknown flag --nope",
 		"a ---x -- b":    "bad flag syntax",
-		"a --sep":        "needs an argument",
-		"--x=maybe -- a": "invalid boolean value",
+		"a --sep":        "needs a value",
+		"--x=maybe -- a": `invalid value "maybe" for flag -x`,
 	} {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
 		fs.Bool("x", false, "")
@@ -72,5 +72,33 @@ func TestParseErrors(t *testing.T) {
 		if _, err := Parse(fs, strings.Fields(args)); !errors.Is(err, flag.ErrHelp) {
 			t.Errorf("%q: err = %v, want flag.ErrHelp", args, err)
 		}
+	}
+}
+
+func TestParseText(t *testing.T) {
+	for args, want := range map[string]struct {
+		pos []string
+		x   bool
+	}{
+		"1.2 fix the -x flag": {[]string{"1.2", "fix", "the", "-x", "flag"}, false},
+		"1.2 -h":              {[]string{"1.2", "-h"}, false},
+		"1.2 --nope=1":        {[]string{"1.2", "--nope=1"}, false},
+		"-x 1.2 -x":           {[]string{"1.2", "-x"}, true},
+		"1.2 -- -x":           {[]string{"1.2", "-x"}, false},
+		"1.2 -- a -- b":       {[]string{"1.2", "a", "--", "b"}, false},
+		"1.2 a -- b":          {[]string{"1.2", "a", "--", "b"}, false},
+		"-- -x -h":            {[]string{"-x", "-h"}, false},
+		"1.2":                 {[]string{"1.2"}, false},
+	} {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		x := fs.Bool("x", false, "")
+		got, err := ParseText(fs, strings.Fields(args), 1)
+		if err != nil || !slices.Equal(got, want.pos) || *x != want.x {
+			t.Errorf("%q: got %q x=%v, %v; want %q x=%v", args, got, *x, err, want.pos, want.x)
+		}
+	}
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	if _, err := ParseText(fs, []string{"-h"}, 1); !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("-h before the text: err = %v, want flag.ErrHelp", err)
 	}
 }

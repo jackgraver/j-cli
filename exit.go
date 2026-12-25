@@ -48,6 +48,32 @@ func withCode(code int, err error) error {
 	return &ExitError{Code: code, Err: err}
 }
 
+// WithHint adds to err what the caller could do next, shown in brackets
+// after its message: a command to run, the usage line. A nil err stays nil.
+func WithHint(err error, hint string) error {
+	if err == nil {
+		return nil
+	}
+	return &hintError{err: err, hint: hint}
+}
+
+type hintError struct {
+	err  error
+	hint string
+}
+
+func (e *hintError) Error() string { return e.err.Error() + " (" + e.hint + ")" }
+func (e *hintError) Unwrap() error { return e.err }
+
+// Hint is the hint err carries, or "".
+func Hint(err error) string {
+	var h *hintError
+	if errors.As(err, &h) {
+		return h.hint
+	}
+	return ""
+}
+
 // ErrShown marks an error whose message the dispatcher already printed:
 // the program should exit with its code without logging it again.
 var ErrShown = errors.New("usage shown")

@@ -24,6 +24,8 @@ func TestNewTableRejectsBadTables(t *testing.T) {
 	noMax.Args = "[name]"
 	noArgs := cmd("x")
 	noArgs.MaxArgs = 1
+	textAfter1Max2 := cmd("x")
+	textAfter1Max2.Args, textAfter1Max2.MaxArgs, textAfter1Max2.TextAfter = "<a> <text>", 2, 1
 	for name, cmds := range map[string][]*Command[testInv]{
 		"duplicate name":        {cmd("run"), cmd("run")},
 		"alias names a command": {cmd("list", "ls"), cmd("ls")},
@@ -38,6 +40,11 @@ func TestNewTableRejectsBadTables(t *testing.T) {
 		"name like a flag":      {cmd("--x")},
 		"alias with a space":    {cmd("x", "a b")},
 		"empty alias":           {cmd("x", "")},
+		"text without a limit":  {textAfter1Max2},
+		"empty group":           {NewGroup(Command[testInv]{Name: "x", Group: "G", Summary: "s"})},
+		"group with arguments":  {NewGroup(Command[testInv]{Name: "x", Group: "G", Summary: "s", Args: "[a]", MaxArgs: 1}, cmd("y"))},
+		"group with Shared":     {NewGroup(Command[testInv]{Name: "x", Group: "G", Summary: "s", Shared: 1}, cmd("y"))},
+		"duplicate in a group":  {NewGroup(Command[testInv]{Name: "x", Group: "G", Summary: "s"}, cmd("y"), cmd("z", "y"))},
 	} {
 		if _, err := NewTable("prog", []string{"G"}, cmds...); err == nil {
 			t.Errorf("%s: NewTable accepted it", name)

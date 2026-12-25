@@ -34,3 +34,13 @@ func TestExitErrorWithoutCause(t *testing.T) {
 		t.Errorf("Error() = %q", got)
 	}
 }
+
+func TestHintSurvivesWrapping(t *testing.T) {
+	err := fmt.Errorf("while x: %w", WithHint(UsageError(errors.New("boom")), "run y"))
+	if err.Error() != "while x: boom (run y)" || Hint(err) != "run y" || ExitCode(err) != ExitUsage {
+		t.Errorf("%v, hint %q, exit %d", err, Hint(err), ExitCode(err))
+	}
+	if WithHint(nil, "run y") != nil || Hint(errors.New("boom")) != "" {
+		t.Error("nil should stay nil, and a plain error has no hint")
+	}
+}

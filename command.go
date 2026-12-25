@@ -2,10 +2,7 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"slices"
-	"strings"
 )
 
 // Command describes one subcommand: what it's called, where it sits in
@@ -18,7 +15,8 @@ type Command[I any] struct {
 	// Name is what the user types; Aliases are other spellings of it.
 	Name    string
 	Aliases []string
-	// Group is the help section the command is listed under.
+	// Group is the help section the command is listed under. Commands in
+	// a NewGroup may leave it empty.
 	Group string
 	// Summary is one line for the command list and the top of its help.
 	Summary string
@@ -27,6 +25,11 @@ type Command[I any] struct {
 	// Unlimited for no bound).
 	Args             string
 	MinArgs, MaxArgs int
+	// TextAfter, if not 0, makes everything after that many positionals
+	// free text: words are kept as typed even if they look like flags, so
+	// the command's own flags must come before them. It needs MaxArgs
+	// Unlimited, and the words arrive in Call.Args one by one.
+	TextAfter int
 	// Shared says which of the binary's common flags the command takes,
 	// as a bit set whose meaning belongs to the binary (App.Shared).
 	Shared uint
@@ -40,7 +43,24 @@ type Command[I any] struct {
 	// commands whose options differ.
 	newOpts func() any
 	run     func(ctx context.Context, inv I, opts any) error
+
+	// subs are a group's commands, and table indexes them.
+	subs  []*Command[I]
+	table *Table[I]
+	path  string
 }
+
+// Path is what the user types after the program's name to run the command:
+// its name, preceded by those of the groups it's in ("project area add").
+func (c *Command[I]) Path() string {
+	if c.path == "" {
+		return c.Name
+	}
+	return c.path
+}
+
+// Commands are the commands of a NewGroup, nil for any other command.
+func (c *Command[I]) Commands() []*Command[I] { return c.subs }
 
 // NewCommand completes c with its options and the function that runs it.
 // defaults is the options as they are before any flag is parsed: each
@@ -59,6 +79,15 @@ func NewCommand[I, O any](c Command[I], defaults O, run func(ctx context.Context
 	return &c
 }
 
+// NewGroup completes c as a command that only holds others, which run as
+// "prog group command" and may be groups themselves. c needs a Name and
+// Summary and may have Aliases; what a command takes is said by the commands
+// in it.
+func NewGroup[I any](c Command[I], commands ...*Command[I]) *Command[I] {
+	c.subs = append([]*Command[I]{}, commands...)
+	return &c
+}
+
 // Validator is implemented by options that need checking once parsed:
 // combinations of flags, the shape of a positional, anything a flag's
 // type can't say. It gets the whole invocation, shared flags included,
@@ -70,20 +99,21 @@ type Validator[I any] interface {
 // Call is what the dispatcher knows about one invocation. A binary's
 // invocation type embeds it and adds what that binary's commands share.
 type Call struct {
-	// Program and Command name what ran ("prog", "run"); Command is
-	// the canonical name even if an alias was typed.
+	// Program and Command name what ran ("prog", "project add"); Command
+	// is the canonical path even if an alias was typed.
 	Program, Command string
 	// Args are the positional arguments, flags removed.
 	Args []string
 	// Stdout carries data and Stderr prose, so a test can check exactly
 	// what went where.
 	Stdout, Stderr io.Writer
-	// set holds the canonical names of the flags given explicitly.
+	// set holds every name of the flags given explicitly.
 	set map[string]bool
 }
 
-// IsSet reports whether the flag named name (its canonical name, the
-// first in its tag) was given, as opposed to left at its default.
+// IsSet reports whether the flag with this name or alias was given on the
+// command line, as opposed to left at its default or set from the
+// environment.
 func (c *Call) IsSet(name string) bool { return c.set[name] }
 
 // Unlimited is MaxArgs for a command taking any number of positionals.
@@ -91,67 +121,3 @@ const Unlimited = int(^uint(0) >> 1)
 
 // names is the command's name followed by its aliases.
 func (c *Command[I]) names() []string { return append([]string{c.Name}, c.Aliases...) }
-
-// Table is a binary's commands. The slice is the source of truth and
-// keeps the order help lists them in (Go randomises map iteration); the
-// index, built from it, finds a command by name or alias.
-type Table[I any] struct {
-	// Program is the binary's name, as usage lines spell it.
-	Program string
-	// Groups orders the help's sections; every command's Group must be
-	// one of them.
-	Groups   []string
-	Commands []*Command[I]
-	index    map[string]*Command[I]
-}
-
-// NewTable indexes commands, refusing a name or alias used twice or that
-// can't be typed as one, a command without a name or summary, positionals
-// that Args and MaxArgs disagree on, and a group help wouldn't list.
-func NewTable[I any](program string, groups []string, commands ...*Command[I]) (*Table[I], error) {
-	t := &Table[I]{Program: program, Groups: groups, Commands: commands, index: map[string]*Command[I]{}}
-	for _, c := range commands {
-		if c.Name == "" || c.Summary == "" {
-			return nil, fmt.Errorf("%s: command %q needs a name and a summary", program, c.Name)
-		}
-		if c.run == nil {
-			return nil, fmt.Errorf("%s: command %q wasn't made with NewCommand", program, c.Name)
-		}
-		if !slices.Contains(groups, c.Group) {
-			return nil, fmt.Errorf("%s %s: group %q is not one of %q", program, c.Name, c.Group, groups)
-		}
-		if c.MaxArgs < c.MinArgs {
-			return nil, fmt.Errorf("%s %s: MaxArgs %d < MinArgs %d", program, c.Name, c.MaxArgs, c.MinArgs)
-		}
-		if (c.Args == "") != (c.MaxArgs == 0) {
-			return nil, fmt.Errorf("%s %s: Args %q doesn't match MaxArgs %d", program, c.Name, c.Args, c.MaxArgs)
-		}
-		for _, n := range c.names() {
-			if n == "" || n[0] == '-' || strings.ContainsAny(n, " \t\n") {
-				return nil, fmt.Errorf("%s %s: bad command name %q", program, c.Name, n)
-			}
-			if other, dup := t.index[n]; dup {
-				return nil, fmt.Errorf("%s: %q names both %s and %s", program, n, other.Name, c.Name)
-			}
-			if isHelpWord(n) {
-				return nil, fmt.Errorf("%s: %q is reserved for help", program, n)
-			}
-			t.index[n] = c
-		}
-	}
-	return t, nil
-}
-
-// Lookup finds a command by its name or an alias. "--version" finds the
-// version command, if the table has one.
-func (t *Table[I]) Lookup(name string) (*Command[I], bool) {
-	c, ok := t.index[name]
-	if !ok && (name == "--version" || name == "-version") {
-		c, ok = t.index["version"]
-	}
-	return c, ok
-}
-
-// isHelpWord reports whether a first argument asks for the program's
-// help rather than naming a command.
-func isHelpWord(s string) bool { return s == "help" || s == "-h" || s == "--help" || s == "-help" }
