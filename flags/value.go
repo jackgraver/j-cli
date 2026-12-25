@@ -10,14 +10,13 @@ import (
 	"time"
 )
 
-// value adapts a struct field to flag.Value.
 type value struct {
-	set    func(string) error
-	get    func() string
-	label  string // what help calls the argument, unless the tag says
-	isBool bool
-	list   bool
-	secret bool
+	set          func(string) error
+	get          func() string
+	defaultLabel string
+	isBool       bool
+	list         bool
+	secret       bool
 }
 
 func (v *value) Set(s string) error { return v.set(s) }
@@ -39,12 +38,12 @@ func newValue(ptr any) *value {
 	switch p := ptr.(type) {
 	case flag.Value:
 		b, ok := p.(interface{ IsBoolFlag() bool })
-		return &value{set: p.Set, get: p.String, label: "value", isBool: ok && b.IsBoolFlag()}
+		return &value{set: p.Set, get: p.String, defaultLabel: "value", isBool: ok && b.IsBoolFlag()}
 	case encoding.TextUnmarshaler:
 		return &value{
-			set:   func(s string) error { return p.UnmarshalText([]byte(s)) },
-			get:   func() string { return textOf(p) },
-			label: "value",
+			set:          func(s string) error { return p.UnmarshalText([]byte(s)) },
+			get:          func() string { return textOf(p) },
+			defaultLabel: "value",
 		}
 	case *bool:
 		return &value{
@@ -54,23 +53,23 @@ func newValue(ptr any) *value {
 		}
 	case *string:
 		return &value{
-			set:   func(s string) error { *p = s; return nil },
-			get:   func() string { return strconv.Quote(*p) },
-			label: "string",
+			set:          func(s string) error { *p = s; return nil },
+			get:          func() string { return strconv.Quote(*p) },
+			defaultLabel: "string",
 		}
 	case *int:
 		// Not flag.IntVar, which takes Go's prefixes: it silently
 		// reads "010" as 8.
 		return &value{
-			set:   func(s string) error { return parseInto(p, s, strconv.Atoi, "want a whole number") },
-			get:   func() string { return strconv.Itoa(*p) },
-			label: "int",
+			set:          func(s string) error { return parseInto(p, s, strconv.Atoi, "want a whole number") },
+			get:          func() string { return strconv.Itoa(*p) },
+			defaultLabel: "int",
 		}
 	case *time.Duration:
 		return &value{
-			set:   func(s string) error { return parseInto(p, s, time.ParseDuration, "want a duration like 90s or 1h30m") },
-			get:   func() string { return shortDuration(*p) },
-			label: "duration",
+			set:          func(s string) error { return parseInto(p, s, time.ParseDuration, "want a duration like 90s or 1h30m") },
+			get:          func() string { return shortDuration(*p) },
+			defaultLabel: "duration",
 		}
 	case *[]string:
 		given := false
@@ -84,9 +83,9 @@ func newValue(ptr any) *value {
 				*p = append(*p, s)
 				return nil
 			},
-			get:   func() string { return strings.Join(*p, ",") },
-			label: "string",
-			list:  true,
+			get:          func() string { return strings.Join(*p, ",") },
+			defaultLabel: "string",
+			list:         true,
 		}
 	}
 	return nil

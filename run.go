@@ -70,7 +70,7 @@ func (a *App[I]) given(args []string) map[string]string {
 	if err != nil {
 		return nil
 	}
-	given := flags.Scan(b.fs, r.args, r.command.TextAfter)
+	given := flags.Scan(b.fs, r.rest, r.command.TextAfter)
 	for _, f := range b.flags {
 		val, ok := "", false
 		for _, n := range f.Names {

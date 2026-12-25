@@ -37,14 +37,11 @@ type Command[I any] struct {
 	// (App.Context) instead of killing the process outright.
 	Interrupt bool
 
-	// newOpts returns a fresh copy of the command's options, preset to
-	// their defaults, and run runs the command with them. NewCommand
-	// fills both in, erasing the options' type so one Table holds
-	// commands whose options differ.
+	// newOpts and run come from NewCommand, which erases the options' type
+	// so one Table holds commands whose options differ.
 	newOpts func() any
 	run     func(ctx context.Context, inv I, opts any) error
 
-	// subs are a group's commands, and table indexes them.
 	subs  []*Command[I]
 	table *Table[I]
 	path  string
@@ -64,8 +61,7 @@ func (c *Command[I]) Commands() []*Command[I] { return c.subs }
 
 // NewCommand completes c with its options and the function that runs it.
 // defaults is the options as they are before any flag is parsed: each
-// tagged field's value is that flag's default (see flags.Bind). run stays
-// typed: it gets *O, not an any to assert on.
+// tagged field's value is that flag's default (see flags.Bind).
 //
 // If *O has a Validate(I) error method (see Validator), it runs after
 // parsing and before run, and an error from it is a usage error the
@@ -107,18 +103,16 @@ type Call struct {
 	// Stdout carries data and Stderr prose, so a test can check exactly
 	// what went where.
 	Stdout, Stderr io.Writer
-	// set holds every name of the flags given explicitly.
-	set       map[string]bool
-	reference func() (Reference, error)
+	isSet          map[string]bool
+	reference      func() (Reference, error)
 }
 
 // IsSet reports whether the flag with this name or alias was given on the
 // command line, as opposed to left at its default or set from the
 // environment.
-func (c *Call) IsSet(name string) bool { return c.set[name] }
+func (c *Call) IsSet(name string) bool { return c.isSet[name] }
 
 // Unlimited is MaxArgs for a command taking any number of positionals.
 const Unlimited = int(^uint(0) >> 1)
 
-// names is the command's name followed by its aliases.
 func (c *Command[I]) names() []string { return append([]string{c.Name}, c.Aliases...) }

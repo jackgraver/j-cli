@@ -142,7 +142,7 @@ func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Fl
 		return f, fmt.Errorf("a bool flag takes no value")
 	}
 	if f.Value == "" {
-		f.Value = val.label
+		f.Value = val.defaultLabel
 	}
 	if val.isBool {
 		f.Value = ""

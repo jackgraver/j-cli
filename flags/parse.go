@@ -160,7 +160,6 @@ func invalid(where string, f *flag.Flag, val string, err error) error {
 
 func looksLikeFlag(arg string) bool { return len(arg) > 1 && arg[0] == '-' }
 
-// splitFlag splits "--name=value"; hasValue is false without the "=".
 func splitFlag(arg string) (name, value string, hasValue bool) {
 	return strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
 }

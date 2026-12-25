@@ -10,7 +10,6 @@ import (
 // missing from it.
 func (a *App[I]) Help() string { return a.tableHelp(a.Table, nil) }
 
-// tableHelp is the help of the program, or of the group whose table t is.
 func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
 	prog := join(a.Table.Program, t.path)
 	var b strings.Builder
@@ -27,7 +26,7 @@ func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
 	// than pushing every other one across the screen.
 	width := 0
 	for _, c := range t.Commands {
-		if n := len(commandColumn(c)); n <= maxColumn {
+		if n := len(commandColumn(c)); n <= maxColumnWidth {
 			width = max(width, n)
 		}
 	}
@@ -57,11 +56,8 @@ func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
 	return b.String()
 }
 
-// maxColumn is the widest the command column of the program's help gets.
-const maxColumn = 28
+const maxColumnWidth = 28
 
-// commandColumn is a command as a list of commands shows it: its names
-// and positionals, "remove, rm <name>".
 func commandColumn[I any](c *Command[I]) string {
 	s := strings.Join(c.names(), ", ")
 	if c.subs != nil {

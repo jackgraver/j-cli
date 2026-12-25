@@ -8,9 +8,8 @@ import (
 	"github.com/jackgraver/j-cli/internal/suggest"
 )
 
-// Table is a binary's commands. The slice is the source of truth and
-// keeps the order help lists them in (Go randomises map iteration); the
-// index, built from it, finds a command by name or alias.
+// Table is a binary's commands, in the order help lists them. Make one with
+// NewTable.
 type Table[I any] struct {
 	// Program is the binary's name, as usage lines spell it.
 	Program string
@@ -52,7 +51,7 @@ func newTable[I any](program, path string, groups []string, commands []*Command[
 		}
 		if c.subs != nil {
 			var err error
-			if c.table, err = newTable(program, c.path, sections(c.subs), c.subs); err != nil {
+			if c.table, err = newTable(program, c.path, groupsInOrder(c.subs), c.subs); err != nil {
 				return nil, err
 			}
 		}
@@ -86,8 +85,7 @@ func (c *Command[I]) check(groups []string) error {
 	return nil
 }
 
-// sections are the Groups of commands, in order of appearance.
-func sections[I any](commands []*Command[I]) []string {
+func groupsInOrder[I any](commands []*Command[I]) []string {
 	var groups []string
 	for _, c := range commands {
 		if !slices.Contains(groups, c.Group) {
@@ -146,7 +144,6 @@ func (t *Table[I]) elsewhere(words []string) []string {
 	return paths
 }
 
-// descend follows words down the groups below c as far as they lead.
 func (c *Command[I]) descend(words []string) *Command[I] {
 	for c.table != nil && len(words) > 0 {
 		next, ok := c.table.index[words[0]]
@@ -162,6 +159,4 @@ func join(words ...string) string {
 	return strings.Join(slices.DeleteFunc(words, func(w string) bool { return w == "" }), " ")
 }
 
-// isHelpWord reports whether a word where a command's name goes asks for
-// help instead.
 func isHelpWord(s string) bool { return s == "help" || s == "-h" || s == "--help" || s == "-help" }
