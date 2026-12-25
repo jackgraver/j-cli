@@ -20,6 +20,9 @@ type Command[I any] struct {
 	Group string
 	// Summary is one line for the command list and the top of its help.
 	Summary string
+	// Details is more for the command's own help, printed as it is after
+	// the summary: what the arguments mean, examples.
+	Details string
 	// Args is the positional synopsis ("[name|dir] <pr>"), and MinArgs
 	// and MaxArgs bound how many positionals it accepts (MaxArgs
 	// Unlimited for no bound).
@@ -96,7 +99,8 @@ type Validator[I any] interface {
 // invocation type embeds it and adds what that binary's commands share.
 type Call struct {
 	// Program and Command name what ran ("prog", "project add"); Command
-	// is the canonical path even if an alias was typed.
+	// is the canonical path even if an alias was typed, or "" in a program
+	// that is a single command.
 	Program, Command string
 	// Args are the positional arguments, flags removed.
 	Args []string

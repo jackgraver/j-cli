@@ -36,6 +36,9 @@ app.Main()
   `--` ends them: everything after it is an argument.
 - `cli.NewGroup` nests commands (`prog project area add`), to any depth, with
   help, aliases and suggestions at each level.
+- `cli.NewSingle` makes the table of a program that is one command, run without
+  naming it: `prog [path...] [flags]`.
+- `Command.Details` adds text, such as examples, to a command's own help.
 - `-h`/`--help` and `help [command]` print help to stdout and exit 0. Help for
   an unknown command is a usage error.
 - A program with a `version` command also answers to `--version`.
