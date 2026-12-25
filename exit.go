@@ -2,9 +2,9 @@ package cli
 
 import "errors"
 
-// Exit codes, the same for both binaries. They're distinct so a CI caller
-// (or the build host reading the agent's status over ssh) can tell a config
-// it needs to fix from a pipeline that genuinely failed.
+// Exit codes, the same for every program. They're distinct so a caller can
+// tell an invocation or config it needs to fix from a command that genuinely
+// failed.
 const (
 	ExitOK      = 0
 	ExitFailure = 1
@@ -15,7 +15,7 @@ const (
 // ExitError pairs an error with the exit code it should produce. Returning
 // one lets a subcommand pick its exit status without calling os.Exit from
 // deep in the call stack, which would skip every deferred cleanup on the
-// way out (the agent's deploy lock among them).
+// way out (held locks among them).
 type ExitError struct {
 	Code int
 	Err  error

@@ -28,8 +28,8 @@ type App[I any] struct {
 	// command ran: a bad flag, the wrong number of positionals, a failed
 	// Validate. args are the command's raw arguments and parsed says
 	// whether its flags parsed (if not, inv's shared flags may be only
-	// partly set). j-cicd uses it to print the error as a JSON object
-	// when --json was asked for. The error is returned either way.
+	// partly set). Use it to print the error as a JSON object when the
+	// caller asked for JSON output. The error is returned either way.
 	UsageFailed func(inv I, args []string, parsed bool, err error)
 	// Validate, if set, checks the shared flags once parsed, before the
 	// command's own Validate; an error is a usage error like a bad flag.
