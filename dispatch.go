@@ -24,12 +24,12 @@ type App[I any] struct {
 	// Intro and Outro frame the command list in the program's help.
 	Intro, Outro string
 	// Stdout gets help that was asked for (-h, help); Stderr gets
-	// usage mistakes the dispatcher reports itself.
+	// usage mistakes the dispatcher reports itself. Main sets them if nil.
 	Stdout, Stderr io.Writer
 	// Shared makes the invocation for cmd around call, and returns the
 	// structs holding the shared flags cmd takes, for flags.Bind to bind
-	// next to the command's own options. It also runs for help, so it
-	// shouldn't do any work. Nil means no shared flags, and an invocation
+	// next to the command's own options. It also runs for help and to
+	// report errors, so it shouldn't do any work. Nil means no shared flags, and an invocation
 	// that is the call itself if I is *Call, else zero.
 	Shared func(cmd *Command[I], call *Call) (I, []any)
 	// UsageFailed, if set, is told about a usage error caught before the
@@ -43,11 +43,17 @@ type App[I any] struct {
 	// command's own Validate; an error is a usage error like a bad flag.
 	Validate func(inv I) error
 	// Context makes the context of a command with Interrupt set; nil
-	// means signal handling is left to the process defaults.
+	// means signal handling is left to the process defaults, except that
+	// Main sets it to SignalContext.
 	Context func() (context.Context, context.CancelFunc)
 	// LookupEnv reads the environment variables flags name; nil means
 	// os.LookupEnv.
 	LookupEnv func(name string) (string, bool)
+	// OnError is how Run reports an error that doesn't wrap ErrShown; nil
+	// means PrintError. output.Errors makes one that can print JSON. A
+	// command that has reported its own error returns it joined with
+	// ErrShown, which keeps its exit status.
+	OnError func(Failure)
 }
 
 // Dispatch runs the command args name:
@@ -90,7 +96,7 @@ func (a *App[I]) Dispatch(args []string) error {
 		ctx, stop = a.Context()
 		defer stop()
 	}
-	return c.run(ctx, inv, opts)
+	return interrupted(ctx, c.run(ctx, inv, opts))
 }
 
 // Parse finds the command args name, binds its flags, parses the rest of
@@ -118,8 +124,8 @@ func (a *App[I]) Parse(args []string) (*Command[I], I, any, error) {
 // be bound. Dispatch doesn't call it, so it costs nothing at startup: call
 // it from a test.
 func (a *App[I]) Check() error {
-	if a.Table == nil || a.Stdout == nil || a.Stderr == nil {
-		return errors.New("App needs a Table, Stdout and Stderr")
+	if a.Table == nil {
+		return errors.New("App needs a Table")
 	}
 	var errs []error
 	for _, c := range a.Table.All() {
@@ -200,7 +206,7 @@ func (a *App[I]) unknown(t *Table[I], words []string) error {
 }
 
 func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
-	call := &Call{Program: a.Table.Program, Command: c.Path(), Stdout: a.Stdout, Stderr: a.Stderr}
+	call := &Call{Program: a.Table.Program, Command: c.Path(), Stdout: a.Stdout, Stderr: a.Stderr, reference: a.Reference}
 	b, err := a.bind(c, call)
 	if err != nil {
 		// A table that can't bind is a bug in the binary, not in how
@@ -238,11 +244,7 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 		}
 	}
 
-	lookup := a.LookupEnv
-	if lookup == nil {
-		lookup = os.LookupEnv
-	}
-	if err := flags.ApplyEnv(b.fs, b.flags, lookup); err != nil {
+	if err := flags.ApplyEnv(b.fs, b.flags, a.lookupEnv); err != nil {
 		return fail(true, ConfigError(err))
 	}
 
@@ -322,8 +324,20 @@ func (a *App[I]) Flags(c *Command[I]) ([]flags.Flag, error) {
 	if c.subs != nil {
 		return nil, nil
 	}
-	b, err := a.bind(c, &Call{Program: a.Table.Program, Command: c.Path(), Stdout: io.Discard, Stderr: io.Discard})
+	b, err := a.bind(c, a.discardCall(c))
 	return b.flags, err
+}
+
+// discardCall is a call to c for looking at its flags without running it.
+func (a *App[I]) discardCall(c *Command[I]) *Call {
+	return &Call{Program: a.Table.Program, Command: c.Path(), Stdout: io.Discard, Stderr: io.Discard, reference: a.Reference}
+}
+
+func (a *App[I]) lookupEnv(name string) (string, bool) {
+	if a.LookupEnv != nil {
+		return a.LookupEnv(name)
+	}
+	return os.LookupEnv(name)
 }
 
 func (a *App[I]) printHelp(r route[I]) error {

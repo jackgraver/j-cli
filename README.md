@@ -28,14 +28,8 @@ table, err := cli.NewTable("hello", []string{"Commands"},
 		return err
 	}))
 // handle err
-app := &cli.App[*cli.Call]{
-	Table: table, Stdout: os.Stdout, Stderr: os.Stderr,
-}
-err = app.Dispatch(os.Args[1:])
-if err != nil && !errors.Is(err, cli.ErrShown) {
-	fmt.Fprintln(os.Stderr, err)
-}
-os.Exit(cli.ExitCode(err))
+app := &cli.App[*cli.Call]{Table: table}
+app.Main()
 ```
 
 - Flags may come before, after or between arguments, with one dash or two.
@@ -45,8 +39,12 @@ os.Exit(cli.ExitCode(err))
 - `-h`/`--help` and `help [command]` print help to stdout and exit 0. Help for
   an unknown command is a usage error.
 - A program with a `version` command also answers to `--version`.
-- Exit status: 0 success, 1 failure, 2 usage error, 3 config error. An error
-  never exits 0.
+- `App.Main` runs the command, prints an error as `prog: message` and exits.
+  `App.Run` returns the exit status, and `App.Dispatch` the error.
+- A command with `Interrupt` set gets a context that Ctrl-C or SIGTERM cancels.
+  A second one kills the process.
+- Exit status: 0 success, 1 failure, 2 usage error, 3 config error, 130 or 143
+  stopped by Ctrl-C or SIGTERM. An error never exits 0.
 - Usage errors say what to do next: the nearest command or flag, or the usage
   line. `cli.WithHint` does the same for a program's own errors.
 - Call `app.Check()` from a test in each program. It catches options that can't
@@ -73,6 +71,25 @@ type serveOpts struct {
 - `Command.TextAfter: 1` keeps everything after the first argument as text, so
   `prog note 12 drop the --force flag` works without quoting. Flags go before it.
 
+## Optional conventions
+
+Two packages hold conventions a program can take or leave:
+
+- `guide`: `guide.Command` makes a `guide` command from embedded Markdown. It
+  adds a reference of every command and flag, generated from the table.
+  `--short` prints only the summary, and `--json` only the reference, as JSON.
+- `output`: a `-o text|json` flag, and `output.Errors` for `App.OnError`, which
+  reports errors as one JSON object when the caller asked for JSON, usage errors
+  included. For a different flag, pass `output.Errors` your own test:
+
+```go
+app.OnError = output.Errors(func(flags map[string]string) bool { return flags["json"] == "true" })
+```
+
+```json
+{"status":"error","kind":"usage","error":"unknown flag --nope (...)","hint":"...","exit_code":2}
+```
+
 ## Agents and people
 
 The tools are run by AI agents as much as by people, so for both:
@@ -84,7 +101,9 @@ The tools are run by AI agents as much as by people, so for both:
 
 ## Layout
 
-- `.` (package `cli`): command table, dispatch, help, exit codes, version.
+- `.` (package `cli`): command table, dispatch, help, exit codes, signals,
+  version.
+- `guide/`, `output/`: the optional conventions above.
 - `flags/`: flags from tagged structs, and flag and argument parsing.
 - `internal/suggest/`: "did you mean" matching.
 

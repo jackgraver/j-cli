@@ -75,6 +75,46 @@ func parse(fs *flag.FlagSet, args []string, textAfter int) ([]string, error) {
 	return positional, nil
 }
 
+// Scan reports which flags args give and their values, by the name typed,
+// without setting any or minding mistakes. It's for reporting an error from
+// Parse, which stops at the first bad flag though the caller may have asked
+// for JSON errors after it. after is as for ParseText, 0 for no free text.
+//
+// With a nil fs, for args whose command isn't known, a word after a flag is
+// taken as its value.
+func Scan(fs *flag.FlagSet, args []string, after int) map[string]string {
+	given := map[string]string{}
+	positionals := 0
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" || after > 0 && positionals == after {
+			break
+		}
+		if !looksLikeFlag(arg) {
+			positionals++
+			continue
+		}
+		name, val, hasVal := splitFlag(arg)
+		takesNext := i+1 < len(args) && !looksLikeFlag(args[i+1])
+		if fs != nil {
+			f := fs.Lookup(name)
+			if f == nil {
+				continue
+			}
+			takesNext = !isBool(f) && i+1 < len(args)
+		}
+		if !hasVal {
+			val = "true"
+			if takesNext {
+				i++
+				val = args[i]
+			}
+		}
+		given[name] = val
+	}
+	return given
+}
+
 // ApplyEnv sets each of bound's flags the command line left alone from its
 // environment variable, if that has a value: an empty one counts as unset.
 // The variable for a []string separates values with commas. Flags set this

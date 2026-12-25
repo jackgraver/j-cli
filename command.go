@@ -108,7 +108,8 @@ type Call struct {
 	// what went where.
 	Stdout, Stderr io.Writer
 	// set holds every name of the flags given explicitly.
-	set map[string]bool
+	set       map[string]bool
+	reference func() (Reference, error)
 }
 
 // IsSet reports whether the flag with this name or alias was given on the

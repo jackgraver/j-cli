@@ -3,6 +3,7 @@ package flags
 import (
 	"errors"
 	"flag"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -100,5 +101,21 @@ func TestParseText(t *testing.T) {
 	fs := flag.NewFlagSet("t", flag.ContinueOnError)
 	if _, err := ParseText(fs, []string{"-h"}, 1); !errors.Is(err, flag.ErrHelp) {
 		t.Errorf("-h before the text: err = %v, want flag.ErrHelp", err)
+	}
+}
+
+func TestScan(t *testing.T) {
+	for args, want := range map[string]map[string]string{
+		"-x word --sep --nope a": {"x": "true", "sep": "--nope"},
+		"--nope --sep=, --sep ;": {"sep": ";"},
+		"a b --x":                {},
+		"-x -- --sep ,":          {"x": "true"},
+	} {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		fs.Bool("x", false, "")
+		fs.String("sep", "", "")
+		if got := Scan(fs, strings.Fields(args), 2); !maps.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", args, got, want)
+		}
 	}
 }

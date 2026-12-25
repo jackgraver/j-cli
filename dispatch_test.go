@@ -261,8 +261,4 @@ func TestCheckFindsOptionsThatCannotBind(t *testing.T) {
 	if err := app.Check(); err == nil || !strings.Contains(err.Error(), "prog bad: ") {
 		t.Errorf("Check() = %v, want an error naming the command", err)
 	}
-	app.Stdout = nil
-	if app.Check() == nil {
-		t.Error("Check should refuse a nil Stdout")
-	}
 }
