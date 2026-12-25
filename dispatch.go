@@ -6,8 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/jackgraver/j-cli/flags"
+	"github.com/jackgraver/j-cli/internal/suggest"
 )
 
 // App runs a binary's commands from its Table: it finds the command,
@@ -23,8 +28,9 @@ type App[I any] struct {
 	Stdout, Stderr io.Writer
 	// Shared makes the invocation for cmd around call, and returns the
 	// structs holding the shared flags cmd takes, for flags.Bind to bind
-	// next to the command's own options. Nil means no shared flags and
-	// a zero invocation.
+	// next to the command's own options. It also runs for help, so it
+	// shouldn't do any work. Nil means no shared flags, and an invocation
+	// that is the call itself if I is *Call, else zero.
 	Shared func(cmd *Command[I], call *Call) (I, []any)
 	// UsageFailed, if set, is told about a usage error caught before the
 	// command ran: a bad flag, the wrong number of positionals, a failed
@@ -39,34 +45,41 @@ type App[I any] struct {
 	// Context makes the context of a command with Interrupt set; nil
 	// means signal handling is left to the process defaults.
 	Context func() (context.Context, context.CancelFunc)
+	// LookupEnv reads the environment variables flags name; nil means
+	// os.LookupEnv.
+	LookupEnv func(name string) (string, bool)
 }
 
 // Dispatch runs the command args name:
 //
 //	no arguments          program help on Stderr, ErrShown (exit 2)
+//	<group>               the same with the group's help
 //	help, -h              program help on Stdout
-//	help <command>        that command's help on Stdout
+//	help <command>        that command's or group's help on Stdout
 //	<command> ... -h      the same
-//	<command> ...         parse, App.Validate, the options' Validate, run
+//	<command> ...         parse, environment, count the positionals,
+//	                      App.Validate, the options' Validate, run
 //
 // Help returns nil. Any other error is the caller's to log (unless it wraps
 // ErrShown) and turn into an exit status with ExitCode: a mistake in the
-// invocation is an ExitUsage error, and the command hasn't run.
+// invocation is an ExitUsage error, a bad environment variable an
+// ExitConfig one, and either way the command hasn't run.
 func (a *App[I]) Dispatch(args []string) error {
-	if len(args) == 0 {
-		fmt.Fprint(a.Stderr, a.Help())
-		return UsageError(ErrShown)
-	}
-	if isHelpWord(args[0]) {
-		return a.help(args[1:])
-	}
-	c, err := a.find(args[0])
+	r, err := a.route(args)
 	if err != nil {
 		return err
 	}
-	inv, opts, err := a.parse(c, args[1:])
+	if r.help {
+		return a.printHelp(r)
+	}
+	if r.command == nil {
+		fmt.Fprint(a.Stderr, a.tableHelp(r.table, r.group))
+		return UsageError(ErrShown)
+	}
+	c := r.command
+	inv, opts, err := a.parse(c, r.args)
 	if errors.Is(err, flag.ErrHelp) {
-		return a.commandHelp(c)
+		return a.printHelp(r)
 	}
 	if err != nil {
 		return err
@@ -80,21 +93,24 @@ func (a *App[I]) Dispatch(args []string) error {
 	return c.run(ctx, inv, opts)
 }
 
-// Parse finds the command args names, binds its flags, parses the rest of
+// Parse finds the command args name, binds its flags, parses the rest of
 // args into them and checks the result: everything Dispatch does short of
 // running the command. It returns the invocation and options to run it
-// with; flag.ErrHelp means -h was given.
+// with; flag.ErrHelp means help was asked for.
 func (a *App[I]) Parse(args []string) (*Command[I], I, any, error) {
 	var zero I
-	if len(args) == 0 {
-		return nil, zero, nil, UsageError(errors.New("no command"))
-	}
-	c, err := a.find(args[0])
+	r, err := a.route(args)
 	if err != nil {
 		return nil, zero, nil, err
 	}
-	inv, opts, err := a.parse(c, args[1:])
-	return c, inv, opts, err
+	if r.help {
+		return r.command, zero, nil, flag.ErrHelp
+	}
+	if r.command == nil {
+		return nil, zero, nil, UsageError(errors.New("no command"))
+	}
+	inv, opts, err := a.parse(r.command, r.args)
+	return r.command, inv, opts, err
 }
 
 // Check reports mistakes in the program itself that would otherwise only
@@ -106,128 +122,220 @@ func (a *App[I]) Check() error {
 		return errors.New("App needs a Table, Stdout and Stderr")
 	}
 	var errs []error
-	for _, c := range a.Table.Commands {
+	for _, c := range a.Table.All() {
 		_, err := a.Flags(c)
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
-func (a *App[I]) find(name string) (*Command[I], error) {
-	if c, ok := a.Table.Lookup(name); ok {
-		return c, nil
+// route is where the words at the front of args lead.
+type route[I any] struct {
+	// command is the command they name, nil if they stop at a group.
+	command *Command[I]
+	// table is the last table reached, and group whose it is (nil for the
+	// program's own).
+	table *Table[I]
+	group *Command[I]
+	// args are what's left for the command.
+	args []string
+	help bool
+}
+
+func (a *App[I]) route(args []string) (route[I], error) {
+	r := route[I]{table: a.Table, args: args}
+	for r.command == nil && len(r.args) > 0 {
+		word := r.args[0]
+		if isHelpWord(word) {
+			r.help, r.args = true, r.args[1:]
+			continue
+		}
+		c, ok := r.table.Lookup(word)
+		if !ok {
+			return r, a.unknown(r.table, r.args)
+		}
+		r.args = r.args[1:]
+		if c.table != nil {
+			r.table, r.group = c.table, c
+		} else {
+			r.command = c
+		}
 	}
-	hint := ""
-	if s := a.Table.Suggest(name); s != "" {
-		hint = fmt.Sprintf("; did you mean %q?", s)
+	if r.help && len(r.args) > 0 && !isHelpWord(r.args[0]) {
+		return r, UsageError(fmt.Errorf("unexpected %q (usage: %s help [command])", r.args[0], a.Table.Program))
 	}
-	return nil, UsageError(fmt.Errorf("unknown command %q%s (run \"%s help\" for the list)", name, hint, a.Table.Program))
+	return r, nil
+}
+
+// maxElsewhere is how many commands in other groups an error suggests; a
+// word like "add" can be in all of them, which is no help.
+const maxElsewhere = 3
+
+// unknown is the error for words[0] not being a command of t.
+func (a *App[I]) unknown(t *Table[I], words []string) error {
+	word := words[0]
+	if len(word) > 1 && word[0] == '-' && word != "--version" && word != "-version" {
+		// Not the value: it may be a secret.
+		name, _, _ := strings.Cut(word, "=")
+		return WithHint(UsageError(fmt.Errorf("flag %s comes before a command; flags go after it", name)),
+			fmt.Sprintf("usage: %s <command> [arguments] [flags]", join(a.Table.Program, t.path)))
+	}
+	msg := fmt.Sprintf("unknown command %q", join(t.path, word))
+	var similar []string
+	if found := a.Table.elsewhere(words); len(found) <= maxElsewhere {
+		similar = found
+	}
+	if len(similar) == 0 {
+		if s := t.Suggest(word); s != "" {
+			similar = []string{join(t.path, s)}
+		}
+	}
+	for i, s := range similar {
+		similar[i] = strconv.Quote(s)
+	}
+	if len(similar) > 0 {
+		msg += "; did you mean " + strings.Join(similar, " or ") + "?"
+	}
+	return WithHint(UsageError(errors.New(msg)), fmt.Sprintf("run %q for the list", join(a.Table.Program, "help", t.path)))
 }
 
 func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
-	call := &Call{Program: a.Table.Program, Command: c.Name, Stdout: a.Stdout, Stderr: a.Stderr}
-	fs, inv, opts, bound, err := a.bind(c, call)
+	call := &Call{Program: a.Table.Program, Command: c.Path(), Stdout: a.Stdout, Stderr: a.Stderr}
+	b, err := a.bind(c, call)
 	if err != nil {
 		// A table that can't bind is a bug in the binary, not in how
 		// it was invoked. Check finds it in a test.
-		return inv, nil, err
+		return b.inv, nil, err
 	}
 	fail := func(parsed bool, err error) (I, any, error) {
 		if ExitCode(err) == ExitFailure {
 			err = UsageError(err)
 		}
 		if a.UsageFailed != nil {
-			a.UsageFailed(inv, args, parsed, err)
+			a.UsageFailed(b.inv, args, parsed, err)
 		}
-		return inv, nil, err
+		return b.inv, nil, err
 	}
 
-	positional, err := flags.Parse(fs, args)
+	if c.TextAfter > 0 {
+		call.Args, err = flags.ParseText(b.fs, args, c.TextAfter)
+	} else {
+		call.Args, err = flags.Parse(b.fs, args)
+	}
 	if errors.Is(err, flag.ErrHelp) {
-		return inv, nil, err
+		return b.inv, nil, err
 	}
 	if err != nil {
-		return fail(false, fmt.Errorf("%w (run \"%s %s -h\" for usage)", err, a.Table.Program, c.Name))
-	}
-	if len(positional) < c.MinArgs || len(positional) > c.MaxArgs {
-		return fail(true, fmt.Errorf("usage: %s", synopsis(a.Table.Program, c, len(bound) > 0)))
-	}
-	call.Args = positional
-
-	canonical := map[string]string{}
-	for _, f := range bound {
-		for _, n := range f.Names {
-			canonical[n] = f.Names[0]
-		}
+		return fail(false, a.flagError(c, b.flags, err))
 	}
 	call.set = map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { call.set[canonical[f.Name]] = true })
+	b.fs.Visit(func(f *flag.Flag) { call.set[f.Name] = true })
+	for _, f := range b.flags {
+		if slices.ContainsFunc(f.Names, call.IsSet) {
+			for _, n := range f.Names {
+				call.set[n] = true
+			}
+		}
+	}
+
+	lookup := a.LookupEnv
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	if err := flags.ApplyEnv(b.fs, b.flags, lookup); err != nil {
+		return fail(true, ConfigError(err))
+	}
+
+	usage := "usage: " + synopsis(a.Table.Program, c, len(b.flags) > 0)
+	if n := len(call.Args); n < c.MinArgs {
+		return fail(true, WithHint(errors.New("missing argument"), usage))
+	} else if n > c.MaxArgs {
+		return fail(true, WithHint(fmt.Errorf("unexpected argument %q", call.Args[c.MaxArgs]), usage))
+	}
 
 	if a.Validate != nil {
-		if err := a.Validate(inv); err != nil {
+		if err := a.Validate(b.inv); err != nil {
 			return fail(true, err)
 		}
 	}
-	if v, ok := opts.(Validator[I]); ok {
-		if err := v.Validate(inv); err != nil {
+	if v, ok := b.opts.(Validator[I]); ok {
+		if err := v.Validate(b.inv); err != nil {
 			// A usage error, unless it already says how to exit.
 			return fail(true, err)
 		}
 	}
-	return inv, opts, nil
+	return b.inv, b.opts, nil
 }
 
-// bind makes c's flag set, its invocation and options, and binds the
-// shared flags and then the command's own onto the set.
-func (a *App[I]) bind(c *Command[I], call *Call) (*flag.FlagSet, I, any, []flags.Flag, error) {
-	var inv I
+// flagError adds to an error from parsing c's flags what to do about it.
+func (a *App[I]) flagError(c *Command[I], bound []flags.Flag, err error) error {
+	hint := fmt.Sprintf("run %q for usage", join(a.Table.Program, c.Path(), "-h"))
+	var unknown *flags.UnknownError
+	if errors.As(err, &unknown) {
+		var names [][]string
+		for _, f := range bound {
+			for _, n := range f.Names {
+				names = append(names, []string{n})
+			}
+		}
+		if s := suggest.Closest(unknown.Name, names); s != "" {
+			err = fmt.Errorf("%w; did you mean %s?", err, flags.Dashed(s))
+		}
+		if c.MaxArgs > 0 {
+			hint += ", or put -- before text that isn't a flag"
+		}
+	}
+	return WithHint(err, hint)
+}
+
+// binding is a command's flags bound to a fresh invocation and options.
+type binding[I any] struct {
+	fs    *flag.FlagSet
+	inv   I
+	opts  any
+	flags []flags.Flag
+}
+
+func (a *App[I]) bind(c *Command[I], call *Call) (binding[I], error) {
+	b := binding[I]{fs: flag.NewFlagSet(c.Name, flag.ContinueOnError), opts: c.newOpts()}
 	var shared []any
 	if a.Shared != nil {
-		inv, shared = a.Shared(c, call)
+		b.inv, shared = a.Shared(c, call)
+	} else if inv, ok := any(call).(I); ok {
+		b.inv = inv
 	}
-	fs := flag.NewFlagSet(c.Name, flag.ContinueOnError)
-	opts := c.newOpts()
-	var bound []flags.Flag
 	// The command's own first: help lists what's particular to it
 	// before what every similar command takes.
-	for _, o := range append([]any{opts}, shared...) {
-		f, err := flags.Bind(fs, o)
+	for _, o := range append([]any{b.opts}, shared...) {
+		f, err := flags.Bind(b.fs, o)
 		if err != nil {
-			return nil, inv, nil, nil, fmt.Errorf("%s %s: %w", a.Table.Program, c.Name, err)
+			return b, fmt.Errorf("%s %s: %w", a.Table.Program, c.Path(), err)
 		}
-		bound = append(bound, f...)
+		b.flags = append(b.flags, f...)
 	}
-	return fs, inv, opts, bound, nil
+	return b, nil
 }
 
 // Flags are the flags c takes, its own and the shared ones, as help
 // lists them. An error means the command's options can't be bound.
 func (a *App[I]) Flags(c *Command[I]) ([]flags.Flag, error) {
-	_, _, _, bound, err := a.bind(c, &Call{Program: a.Table.Program, Command: c.Name, Stdout: io.Discard, Stderr: io.Discard})
-	return bound, err
+	if c.subs != nil {
+		return nil, nil
+	}
+	b, err := a.bind(c, &Call{Program: a.Table.Program, Command: c.Path(), Stdout: io.Discard, Stderr: io.Discard})
+	return b.flags, err
 }
 
-func (a *App[I]) help(args []string) error {
-	switch len(args) {
-	case 0:
-		_, err := fmt.Fprint(a.Stdout, a.Help())
-		return err
-	case 1:
-		c, err := a.find(args[0])
-		if err != nil {
+func (a *App[I]) printHelp(r route[I]) error {
+	text := ""
+	if r.command == nil {
+		text = a.tableHelp(r.table, r.group)
+	} else {
+		var err error
+		if text, err = a.CommandHelp(r.command); err != nil {
 			return err
 		}
-		return a.commandHelp(c)
-	default:
-		return UsageError(fmt.Errorf("usage: %s help [command]", a.Table.Program))
 	}
-}
-
-func (a *App[I]) commandHelp(c *Command[I]) error {
-	text, err := a.CommandHelp(c)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprint(a.Stdout, text)
+	_, err := fmt.Fprint(a.Stdout, text)
 	return err
 }

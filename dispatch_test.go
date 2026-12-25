@@ -99,8 +99,8 @@ func TestDispatchRunsWithParsedOptions(t *testing.T) {
 	if len(ta.ran) != 1 || ta.ran[0] != "run /proj" || !ta.push.NoPush || ta.push.Limit != 5 || !ta.inv.shared.JSON {
 		t.Errorf("ran %v with %+v, shared %+v", ta.ran, ta.push, ta.inv.shared)
 	}
-	if !ta.inv.IsSet("n") || !ta.inv.IsSet("json") || ta.inv.IsSet("limit") {
-		t.Error("IsSet should know set flags by their canonical name")
+	if !ta.inv.IsSet("n") || !ta.inv.IsSet("limit") || !ta.inv.IsSet("json") {
+		t.Error("IsSet should know set flags by any of their names")
 	}
 	if !ta.interrupted {
 		t.Error("an Interrupt command should get App.Context's context")
@@ -152,9 +152,10 @@ func TestDispatchUsageErrors(t *testing.T) {
 		msg    string // in the error
 	}{
 		{[]string{"run", "--limit", "x"}, false, "want a whole number"},
-		{[]string{"run", "--nope"}, false, `flag provided but not defined: -nope (run "prog run -h" for usage)`},
-		{[]string{"run", "a", "b"}, true, "usage: prog run [dir] [flags]"},
-		{[]string{"merge"}, true, "usage: prog merge <pr> [flags]"},
+		{[]string{"run", "--nope"}, false, `unknown flag --nope (run "prog run -h" for usage, or put -- before text that isn't a flag)`},
+		{[]string{"run", "--limt", "5"}, false, "unknown flag --limt; did you mean --limit?"},
+		{[]string{"run", "a", "b"}, true, `unexpected argument "b" (usage: prog run [dir] [flags])`},
+		{[]string{"merge"}, true, "missing argument (usage: prog merge <pr> [flags])"},
 		{[]string{"merge", "12", "--method", "fast"}, true, "bad --method"},
 	}
 	for _, tc := range cases {
@@ -191,7 +192,9 @@ func TestDispatchVersionFlag(t *testing.T) {
 	version := cmd("version")
 	ran := 0
 	version.run = func(context.Context, testInv, any) error { ran++; return nil }
-	tab, err := NewTable("prog", []string{"G"}, version, cmd("run"))
+	db := NewGroup(Command[testInv]{Name: "db", Group: "G", Summary: "s"}, cmd("version"))
+	db.subs[0].Group = ""
+	tab, err := NewTable("prog", []string{"G"}, version, db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +212,10 @@ func TestDispatchVersionFlag(t *testing.T) {
 		t.Errorf("--version extra: err = %v, want a usage error", err)
 	}
 
+	if err := app.Dispatch([]string{"db", "--version"}); ExitCode(err) != ExitUsage {
+		t.Errorf("db --version: err = %v, want a usage error: only the program has --version", err)
+	}
+
 	ta := newTestApp(t)
 	if err := ta.app.Dispatch([]string{"--version"}); ExitCode(err) != ExitUsage || !strings.Contains(err.Error(), `unknown command "--version"`) {
 		t.Errorf("without a version command: err = %v, want an unknown command", err)
@@ -223,7 +230,8 @@ func TestDispatchUnknownCommand(t *testing.T) {
 		{[]string{"rnu"}, `unknown command "rnu"; did you mean "run"? (run "prog help" for the list)`},
 		{[]string{"xyzzy"}, `unknown command "xyzzy" (run "prog help" for the list)`},
 		{[]string{"help", "rnu"}, `unknown command "rnu"; did you mean "run"? (run "prog help" for the list)`},
-		{[]string{"help", "run", "extra"}, "usage: prog help [command]"},
+		{[]string{"help", "run", "extra"}, `unexpected "extra" (usage: prog help [command])`},
+		{[]string{"--json=x", "run"}, "flag --json comes before a command; flags go after it (usage: prog <command> [arguments] [flags])"},
 	} {
 		ta := newTestApp(t)
 		err := ta.app.Dispatch(tc.args)

@@ -30,7 +30,6 @@ table, err := cli.NewTable("hello", []string{"Commands"},
 // handle err
 app := &cli.App[*cli.Call]{
 	Table: table, Stdout: os.Stdout, Stderr: os.Stderr,
-	Shared: func(_ *cli.Command[*cli.Call], c *cli.Call) (*cli.Call, []any) { return c, nil },
 }
 err = app.Dispatch(os.Args[1:])
 if err != nil && !errors.Is(err, cli.ErrShown) {
@@ -41,13 +40,47 @@ os.Exit(cli.ExitCode(err))
 
 - Flags may come before, after or between arguments, with one dash or two.
   `--` ends them: everything after it is an argument.
+- `cli.NewGroup` nests commands (`prog project area add`), to any depth, with
+  help, aliases and suggestions at each level.
 - `-h`/`--help` and `help [command]` print help to stdout and exit 0. Help for
   an unknown command is a usage error.
 - A program with a `version` command also answers to `--version`.
 - Exit status: 0 success, 1 failure, 2 usage error, 3 config error. An error
   never exits 0.
+- Usage errors say what to do next: the nearest command or flag, or the usage
+  line. `cli.WithHint` does the same for a program's own errors.
 - Call `app.Check()` from a test in each program. It catches options that can't
   be bound, which otherwise only show when that command is run.
+
+## Flags
+
+```go
+type serveOpts struct {
+	Level slog.Level    `flag:"level,l" help:"log level"`
+	Keep  time.Duration `flag:"keep" env:"APP_KEEP" help:"how long to keep samples"`
+	Pull  []string      `flag:"pull" env:"APP_PULL" help:"host to pull from"`
+	Token string        `flag:"token" env:"APP_TOKEN" secret:"true" help:"bearer token"`
+}
+```
+
+- Types: `bool`, `string`, `int`, `time.Duration`, `[]string` (repeatable), and
+  anything whose pointer implements `flag.Value` or `encoding.TextUnmarshaler`.
+- `env` names a variable to use when the flag isn't given. An empty variable
+  counts as unset, one for a `[]string` is split at commas, and a bad value is a
+  config error (exit 3).
+- `secret:"true"` keeps the value out of help and errors.
+- `Call.IsSet` is true only for flags given on the command line.
+- `Command.TextAfter: 1` keeps everything after the first argument as text, so
+  `prog note 12 drop the --force flag` works without quoting. Flags go before it.
+
+## Agents and people
+
+The tools are run by AI agents as much as by people, so for both:
+
+- Errors name the next command to run, and never exit 0.
+- Data goes to stdout and prose to stderr.
+- The library never prompts, pages, or adds colour.
+- One look at a program's help shows every command, those in groups included.
 
 ## Layout
 

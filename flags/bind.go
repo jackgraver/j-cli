@@ -1,11 +1,9 @@
 package flags
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"reflect"
-	"strconv"
 	"strings"
 )
 
@@ -18,17 +16,24 @@ type Flag struct {
 	Value string
 	Help  string
 	// Default is the preset value as help shows it; "" when it's the
-	// zero value, which help doesn't mention.
+	// zero value, which help doesn't mention, or a secret.
 	Default string
+	// Env is the environment variable that sets the flag when the command
+	// line doesn't, or "".
+	Env string
+	// Secret flags never have a value printed, in help or in errors.
+	Secret bool
+	// Repeatable flags collect every value they are given.
+	Repeatable bool
 }
 
 // Synopsis is how help spells the flag: "-v, --verbose" or "--tail N".
-// One-letter names take one dash and longer ones two, though the flag
-// package accepts either.
+// One-letter names take one dash and longer ones two, though Parse
+// accepts either.
 func (f Flag) Synopsis() string {
 	names := make([]string, len(f.Names))
 	for i, n := range f.Names {
-		names[i] = dashed(n)
+		names[i] = Dashed(n)
 	}
 	// Short spellings first, the way most tools list them.
 	if len(f.Names) > 1 && len(f.Names[0]) > 1 && len(f.Names[len(f.Names)-1]) == 1 {
@@ -41,7 +46,24 @@ func (f Flag) Synopsis() string {
 	return s
 }
 
-func dashed(name string) string {
+// Description is what help says about the flag: its help text, then what
+// else a caller needs to know, "at most this many (default 20) [$LIMIT]".
+func (f Flag) Description() string {
+	s := f.Help
+	if f.Repeatable {
+		s += " (repeatable)"
+	}
+	if f.Default != "" {
+		s += " (default " + f.Default + ")"
+	}
+	if f.Env != "" {
+		s += " [$" + f.Env + "]"
+	}
+	return strings.TrimSpace(s)
+}
+
+// Dashed is how help and errors spell a flag name: "-v", "--verbose".
+func Dashed(name string) string {
 	if len(name) == 1 {
 		return "-" + name
 	}
@@ -51,100 +73,104 @@ func dashed(name string) string {
 // Bind registers a flag on fs for every tagged field of the struct
 // opts points to, so a command declares its flags as data:
 //
-//	type runOpts struct {
-//		NoPush bool   `flag:"no-push" help:"build but don't push"`
-//		Commit string `flag:"commit" value:"rev" help:"build this commit"`
-//		Limit  int    `flag:"n,limit" help:"at most this many"`
+//	type serveOpts struct {
+//		Verbose bool          `flag:"verbose,v" help:"say more"`
+//		Commit  string        `flag:"commit" value:"rev" help:"build this commit"`
+//		Keep    time.Duration `flag:"keep" env:"APP_KEEP" help:"how long to keep samples"`
+//		Token   string        `flag:"token" env:"APP_TOKEN" secret:"true" help:"bearer token"`
+//		Pull    []string      `flag:"pull" help:"host to pull from"`
 //	}
 //
 // The tag's first name is the flag, any others are aliases for it; value
-// names the argument in help (default: the field's type). The field's
-// value when Bind runs is the flag's default, and parsing writes
-// straight into the field. Untagged fields are left alone, so options can
-// carry what validation works out. Only bool, string and int fields are
-// supported; anything else, an unexported tagged field or a name fs
-// already has is an error rather than a flag that silently isn't there.
+// names the argument in help (default: the field's type), env the variable
+// ApplyEnv reads, and secret keeps the value out of help and errors.
 //
+// A field is a bool, string, int, time.Duration or []string, or its pointer
+// implements flag.Value or encoding.TextUnmarshaler. Its value when Bind
+// runs is the flag's default, and parsing writes straight into it. The first
+// value given for a []string replaces the default, and later ones are added.
 // As in the flag package, a bool flag takes a value only after "=": in
 // "--push false", false is a positional.
+//
+// Fields of an embedded struct are bound too. Other untagged fields are left
+// alone, so options can carry what validation works out. An unsupported
+// type, an unexported tagged field or a name fs already has is an error
+// rather than a flag that silently isn't there.
 func Bind(fs *flag.FlagSet, opts any) ([]Flag, error) {
 	v := reflect.ValueOf(opts)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
 		return nil, fmt.Errorf("bind flags: want a pointer to a struct, got %T", opts)
 	}
-	v = v.Elem()
-	var flags []Flag
-	for i := 0; i < v.NumField(); i++ {
+	return bindStruct(fs, v.Elem(), nil)
+}
+
+func bindStruct(fs *flag.FlagSet, v reflect.Value, flags []Flag) ([]Flag, error) {
+	for i := range v.NumField() {
 		field := v.Type().Field(i)
-		tag, ok := field.Tag.Lookup("flag")
-		if !ok {
+		if _, tagged := field.Tag.Lookup("flag"); !tagged {
+			if field.Anonymous && field.Type.Kind() == reflect.Struct {
+				var err error
+				if flags, err = bindStruct(fs, v.Field(i), flags); err != nil {
+					return nil, err
+				}
+			}
 			continue
 		}
-		where := v.Type().Name() + "." + field.Name
-		if !field.IsExported() {
-			return nil, fmt.Errorf("bind flags: %s is tagged but unexported, so the flag package can't set it", where)
-		}
-		names := strings.Split(tag, ",")
-		for _, n := range names {
-			if n == "" || strings.HasPrefix(n, "-") || strings.ContainsAny(n, " =") {
-				return nil, fmt.Errorf("bind flags: %s: bad flag name %q", where, n)
-			}
-			if fs.Lookup(n) != nil {
-				return nil, fmt.Errorf("bind flags: %s: flag -%s is already defined", where, n)
-			}
-		}
-		f := Flag{Names: names, Help: field.Tag.Get("help"), Value: field.Tag.Get("value")}
-		ptr := v.Field(i).Addr().Interface()
-		switch p := ptr.(type) {
-		case *bool:
-			if f.Value != "" {
-				return nil, fmt.Errorf("bind flags: %s: a bool flag takes no value", where)
-			}
-			if *p {
-				f.Default = "true"
-			}
-			for _, n := range names {
-				fs.BoolVar(p, n, *p, f.Help)
-			}
-		case *string:
-			if f.Value == "" {
-				f.Value = "string"
-			}
-			if *p != "" {
-				f.Default = strconv.Quote(*p)
-			}
-			for _, n := range names {
-				fs.StringVar(p, n, *p, f.Help)
-			}
-		case *int:
-			if f.Value == "" {
-				f.Value = "int"
-			}
-			if *p != 0 {
-				f.Default = strconv.Itoa(*p)
-			}
-			for _, n := range names {
-				fs.Var((*decimal)(p), n, f.Help)
-			}
-		default:
-			return nil, fmt.Errorf("bind flags: %s: unsupported type %s (use bool, string or int)", where, field.Type)
+		f, err := bindField(fs, field, v.Field(i))
+		if err != nil {
+			return nil, fmt.Errorf("bind flags: %s.%s: %w", v.Type().Name(), field.Name, err)
 		}
 		flags = append(flags, f)
 	}
 	return flags, nil
 }
 
-// decimal is an int flag read in base 10 only. flag.IntVar also takes Go's
-// prefixes, so it silently reads "010" as 8.
-type decimal int
-
-func (d *decimal) String() string { return strconv.Itoa(int(*d)) }
-
-func (d *decimal) Set(s string) error {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return errors.New("want a whole number")
+func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Flag, error) {
+	f := Flag{
+		Names: strings.Split(field.Tag.Get("flag"), ","),
+		Help:  field.Tag.Get("help"),
+		Value: field.Tag.Get("value"),
 	}
-	*d = decimal(n)
-	return nil
+	if !field.IsExported() {
+		return f, fmt.Errorf("tagged but unexported, so it can't be set")
+	}
+	val := newValue(v.Addr().Interface())
+	if val == nil {
+		return f, fmt.Errorf("unsupported type %s (use bool, string, int, time.Duration, []string, or implement flag.Value or encoding.TextUnmarshaler)", field.Type)
+	}
+	if val.isBool && f.Value != "" {
+		return f, fmt.Errorf("a bool flag takes no value")
+	}
+	if f.Value == "" {
+		f.Value = val.label
+	}
+	if val.isBool {
+		f.Value = ""
+	}
+	f.Repeatable = val.list
+	if env, ok := field.Tag.Lookup("env"); ok {
+		if env == "" || strings.ContainsAny(env, "$= ") {
+			return f, fmt.Errorf("bad environment variable name %q", env)
+		}
+		f.Env = env
+	}
+	if secret, ok := field.Tag.Lookup("secret"); ok {
+		if secret != "true" {
+			return f, fmt.Errorf(`secret:%q: use secret:"true" or leave it out`, secret)
+		}
+		f.Secret, val.secret = true, true
+	}
+	if !v.IsZero() {
+		f.Default = val.String()
+	}
+	for _, n := range f.Names {
+		if n == "" || strings.HasPrefix(n, "-") || strings.ContainsAny(n, " =") {
+			return f, fmt.Errorf("bad flag name %q", n)
+		}
+		if fs.Lookup(n) != nil {
+			return f, fmt.Errorf("flag %s is already defined", Dashed(n))
+		}
+		fs.Var(val, n, f.Help)
+	}
+	return f, nil
 }

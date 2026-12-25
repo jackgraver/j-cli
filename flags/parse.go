@@ -2,60 +2,139 @@ package flags
 
 import (
 	"flag"
-	"io"
+	"fmt"
 	"strings"
 )
 
-// Parse parses args against fs, allowing flags on either side
-// of (and between) positional arguments, and returns the positionals in
-// order. Everything after a "--" is positional, whatever it looks like.
-// flag.ErrHelp is returned as-is so the caller can print usage.
-//
-// Go's flag package stops parsing at the first non-flag argument, so a
-// single Parse of the raw argv would leave every flag after a positional
-// unconsumed and silently discarded: `prog run . --no-push` would push.
-// Parsing repeatedly, peeling off one positional each time it stops, makes
-// flag position irrelevant.
-func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
-	// The caller reports the error, so don't let fs format its own usage.
-	fs.SetOutput(io.Discard)
-	fs.Usage = func() {}
-	// Cut at the terminator first: fs.Parse consumes a "--" without saying
-	// so, and the next round would go back to parsing flags.
-	rest, literal := splitTerminator(fs, args)
-	var positional []string
-	for {
-		if err := fs.Parse(rest); err != nil {
-			return nil, err
-		}
-		rest = fs.Args()
-		if len(rest) == 0 {
-			return append(positional, literal...), nil
-		}
-		positional, rest = append(positional, rest[0]), rest[1:]
-	}
+// UnknownError is a flag the command doesn't have.
+type UnknownError struct {
+	// Name is the flag as typed, without its dashes or value.
+	Name string
 }
 
-// splitTerminator splits args around the "--" that ends flag parsing. A
-// "--" that is the value of the flag before it ("--sep --") doesn't count,
-// so it steps over flags the way fs.Parse does.
-func splitTerminator(fs *flag.FlagSet, args []string) (before, after []string) {
+func (e *UnknownError) Error() string { return "unknown flag " + Dashed(e.Name) }
+
+// Parse sets fs's flags from args, which may put them on either side of
+// (and between) positional arguments, and returns the positionals in order.
+// Everything after a "--" is positional, whatever it looks like.
+// flag.ErrHelp means -h or --help was given.
+//
+// It replaces fs.Parse, which stops at the first positional: every flag
+// after it would be silently discarded, so `prog run . --no-push` would
+// push.
+func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	return parse(fs, args, -1)
+}
+
+// ParseText is Parse for a command that ends in free text: once it has
+// after positionals, the rest of args are positionals exactly as typed, -h
+// included. One "--" right before the text is dropped, for callers who quote
+// it out of habit.
+func ParseText(fs *flag.FlagSet, args []string, after int) ([]string, error) {
+	return parse(fs, args, after)
+}
+
+func parse(fs *flag.FlagSet, args []string, textAfter int) ([]string, error) {
+	var positional []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
-			return args[:i], args[i+1:]
+			return append(positional, args[i+1:]...), nil
 		}
-		if len(arg) < 2 || arg[0] != '-' || strings.Contains(arg, "=") {
+		if len(positional) == textAfter {
+			return append(positional, args[i:]...), nil
+		}
+		if !looksLikeFlag(arg) {
+			positional = append(positional, arg)
 			continue
 		}
-		f := fs.Lookup(strings.TrimPrefix(arg[1:], "-"))
-		if f == nil {
-			// Unknown flag or -h: fs.Parse stops here with an error.
-			return args, nil
+		name, val, hasVal := splitFlag(arg)
+		if name == "" || name[0] == '-' {
+			return nil, fmt.Errorf("bad flag syntax %q", strings.TrimSuffix(arg, "="+val))
 		}
-		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !b.IsBoolFlag() {
-			i++
+		f := fs.Lookup(name)
+		if f == nil {
+			if name == "h" || name == "help" {
+				return nil, flag.ErrHelp
+			}
+			return nil, &UnknownError{Name: name}
+		}
+		if !hasVal {
+			if isBool(f) {
+				val = "true"
+			} else if i++; i < len(args) {
+				val = args[i]
+			} else {
+				return nil, fmt.Errorf("flag %s needs a value", Dashed(name))
+			}
+		}
+		if err := fs.Set(name, val); err != nil {
+			return nil, invalid("flag "+Dashed(name), f, val, err)
 		}
 	}
-	return args, nil
+	return positional, nil
+}
+
+// ApplyEnv sets each of bound's flags the command line left alone from its
+// environment variable, if that has a value: an empty one counts as unset.
+// The variable for a []string separates values with commas. Flags set this
+// way don't show up in fs.Visit, so a caller can still tell what was typed.
+func ApplyEnv(fs *flag.FlagSet, bound []Flag, lookup func(string) (string, bool)) error {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for _, b := range bound {
+		if b.Env == "" || anyIn(given, b.Names) {
+			continue
+		}
+		s, ok := lookup(b.Env)
+		if !ok || s == "" {
+			continue
+		}
+		vals := []string{s}
+		if b.Repeatable {
+			vals = strings.FieldsFunc(s, func(r rune) bool { return r == ',' })
+		}
+		f := fs.Lookup(b.Names[0])
+		for _, v := range vals {
+			if b.Repeatable {
+				if v = strings.TrimSpace(v); v == "" {
+					continue
+				}
+			}
+			if err := f.Value.Set(v); err != nil {
+				return invalid("$"+b.Env, f, v, err)
+			}
+		}
+	}
+	return nil
+}
+
+// invalid is the error for a value where wouldn't take. For a secret it
+// leaves out both the value and err, which may quote it.
+func invalid(where string, f *flag.Flag, val string, err error) error {
+	if v, ok := f.Value.(*value); ok && v.secret {
+		return fmt.Errorf("invalid value for %s", where)
+	}
+	return fmt.Errorf("invalid value %q for %s: %w", val, where, err)
+}
+
+func looksLikeFlag(arg string) bool { return len(arg) > 1 && arg[0] == '-' }
+
+// splitFlag splits "--name=value"; hasValue is false without the "=".
+func splitFlag(arg string) (name, value string, hasValue bool) {
+	return strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
+}
+
+func isBool(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+
+func anyIn(set map[string]bool, names []string) bool {
+	for _, n := range names {
+		if set[n] {
+			return true
+		}
+	}
+	return false
 }

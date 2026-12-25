@@ -1,5 +1,5 @@
 // Package cli is the command boundary shared by the j-* tools: the command
-// table (Table, Command, NewCommand), the dispatcher that parses an
+// table (Table, Command, NewCommand, NewGroup), the dispatcher that parses an
 // invocation and runs its command (App), generated help, the exit codes and
 // ExitError. Package flags binds each command's options.
 //
