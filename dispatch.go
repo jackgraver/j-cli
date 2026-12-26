@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jackgraver/j-cli/flags"
+	"github.com/jackgraver/j-cli/internal/bash"
 	"github.com/jackgraver/j-cli/internal/suggest"
 )
 
@@ -68,11 +69,17 @@ type App[I any] struct {
 //
 // In a NewSingle program all of args are the command's, as in the last two.
 //
+// A query from a completion script is answered on Stdout instead (see
+// Complete), without running anything.
+//
 // Help returns nil. Any other error is the caller's to log (unless it wraps
 // ErrShown) and turn into an exit status with ExitCode: a mistake in the
 // invocation is an ExitUsage error, a bad environment variable an
 // ExitConfig one, and either way the command hasn't run.
 func (a *App[I]) Dispatch(args []string) error {
+	if len(args) > 0 && args[0] == bash.QueryFlag {
+		return a.answer(args[1:])
+	}
 	r, err := a.route(args)
 	if err != nil {
 		return err

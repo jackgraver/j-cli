@@ -115,6 +115,54 @@ func Scan(fs *flag.FlagSet, args []string, after int) map[string]string {
 	return given
 }
 
+// Partial is what ParsePartial made of a command line still being typed.
+type Partial struct {
+	Args []string
+	// Given are the flags given and their values, by the name typed.
+	Given map[string]string
+	// Awaits is the flag whose value comes next, or "".
+	Awaits string
+	// NoFlags says that what comes next is an argument even if it looks like
+	// a flag.
+	NoFlags bool
+}
+
+// ParsePartial is Parse for shell completion: it sets the flags it can and
+// skips mistakes, as args may not be finished. after is as for Scan.
+func ParsePartial(fs *flag.FlagSet, args []string, after int) Partial {
+	p := Partial{Given: map[string]string{}}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !p.NoFlags && arg == "--" {
+			p.NoFlags = true
+			continue
+		}
+		if p.NoFlags || !looksLikeFlag(arg) {
+			p.Args = append(p.Args, arg)
+			p.NoFlags = p.NoFlags || after > 0 && len(p.Args) == after
+			continue
+		}
+		name, val, hasVal := splitFlag(arg)
+		f := fs.Lookup(name)
+		if f == nil {
+			continue
+		}
+		if !hasVal {
+			if isBool(f) {
+				val = "true"
+			} else if i++; i < len(args) {
+				val = args[i]
+			} else {
+				p.Awaits = name
+				break
+			}
+		}
+		p.Given[name] = val
+		_ = fs.Set(name, val)
+	}
+	return p
+}
+
 // ApplyEnv sets each of bound's flags the command line left alone from its
 // environment variable, if that has a value: an empty one counts as unset.
 // The variable for a []string separates values with commas. Flags set this

@@ -39,6 +39,15 @@ type Command[I any] struct {
 	// Interrupt makes Ctrl-C / SIGTERM cancel the command's context
 	// (App.Context) instead of killing the process outright.
 	Interrupt bool
+	// Complete, if set, looks up what w could be, for shell completion: ids
+	// for an argument, or the values of a flag that aren't fixed. It isn't
+	// asked about secrets or free text. inv is as for the command, but its
+	// arguments and flags are only those before w, unchecked, and its output
+	// goes nowhere. An error means no suggestions.
+	//
+	// It runs on every press of Tab, so it should only look at local data.
+	// The caller picks out the values that fit what's typed.
+	Complete func(inv I, w Word) ([]string, error)
 
 	// newOpts and run come from NewCommand, which erases the options' type
 	// so one Table holds commands whose options differ.
