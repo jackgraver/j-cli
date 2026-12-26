@@ -71,7 +71,8 @@ type App[I any] struct {
 // Help returns nil. Any other error is the caller's to log (unless it wraps
 // ErrShown) and turn into an exit status with ExitCode: a mistake in the
 // invocation is an ExitUsage error, a bad environment variable an
-// ExitConfig one, and either way the command hasn't run.
+// ExitConfig one, and either way the command hasn't run. For a command that
+// needs arguments and got nothing at all, Run also shows its help.
 func (a *App[I]) Dispatch(args []string) error {
 	r, err := a.route(args)
 	if err != nil {
@@ -177,6 +178,8 @@ func (a *App[I]) route(args []string) (route[I], error) {
 	return r, nil
 }
 
+var errMissingArgument = errors.New("missing argument")
+
 // maxElsewhere is how many commands in other groups an error suggests; a
 // word like "add" can be in all of them, which is no help.
 const maxElsewhere = 3
@@ -254,7 +257,7 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 
 	usage := "usage: " + synopsis(a.Table.Program, c, len(b.flags) > 0)
 	if n := len(call.Args); n < c.MinArgs {
-		return fail(true, WithHint(errors.New("missing argument"), usage))
+		return fail(true, WithHint(errMissingArgument, usage))
 	} else if n > c.MaxArgs {
 		return fail(true, WithHint(fmt.Errorf("unexpected argument %q", call.Args[c.MaxArgs]), usage))
 	}

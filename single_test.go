@@ -101,6 +101,25 @@ func TestSingleCommandCheckAndReference(t *testing.T) {
 	}
 }
 
+func TestBareSingleCommandThatNeedsArgumentsShowsHelp(t *testing.T) {
+	tab, err := NewSingle("prog", NewCommand(Command[*Call]{Summary: "read a file", Args: "<path>", MinArgs: 1, MaxArgs: 1},
+		struct{}{}, func(context.Context, *Call, *struct{}) error { return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const missing = "prog: missing argument (usage: prog <path>)\n"
+	for args, want := range map[string]string{
+		"":   "Usage: prog <path>\n\nread a file\n\n" + missing,
+		"--": missing,
+	} {
+		var stdout, stderr bytes.Buffer
+		app := &App[*Call]{Table: tab, Stdout: &stdout, Stderr: &stderr}
+		if code := app.Run(strings.Fields(args)); code != ExitUsage || stderr.String() != want || stdout.Len() != 0 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want %q", args, code, &stdout, &stderr, want)
+		}
+	}
+}
+
 func TestNewSingleRefusesBadCommands(t *testing.T) {
 	run := func(context.Context, *Call, *struct{}) error { return nil }
 	for name, c := range map[string]*Command[*Call]{
