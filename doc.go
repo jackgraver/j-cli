@@ -6,5 +6,5 @@
 // It writes only to the io.Writers it is given. App.Main is the exception:
 // it connects a program to the process's arguments, streams and exit status.
 //
-// Packages guide and output are optional conventions on top.
+// Packages guide, completion and output are optional conventions on top.
 package cli

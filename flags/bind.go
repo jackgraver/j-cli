@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -25,7 +26,14 @@ type Flag struct {
 	Secret bool `json:"secret,omitempty"`
 	// Repeatable flags collect every value they are given.
 	Repeatable bool `json:"repeatable,omitempty"`
+	// Choices are the values the flag takes, if they are fixed: those of a
+	// Value like "text|json", or else of the field's type (see Chooser).
+	Choices []string `json:"choices,omitempty"`
 }
+
+// Chooser is implemented by the type of a flag that takes one of a few
+// values, or a comma-separated list of them, so completion and help know them.
+type Chooser interface{ Choices() []string }
 
 // Synopsis is how help spells the flag: "-v, --verbose" or "--tail N".
 // One-letter names take one dash and longer ones two, though Parse
@@ -50,6 +58,9 @@ func (f Flag) Synopsis() string {
 // else a caller needs to know, "at most this many (default 20) [$LIMIT]".
 func (f Flag) Description() string {
 	s := f.Help
+	if len(f.Choices) > 0 && !strings.Contains(f.Value, "|") {
+		s += " (values: " + strings.Join(f.Choices, ", ") + ")"
+	}
 	if f.Repeatable {
 		s += " (repeatable)"
 	}
@@ -84,6 +95,12 @@ func Dashed(name string) string {
 // The tag's first name is the flag, any others are aliases for it; value
 // names the argument in help (default: the field's type), env the variable
 // ApplyEnv reads, and secret keeps the value out of help and errors.
+//
+// Shell completion reads value too, so it's worth keeping to these forms:
+//
+//	value:"text|json"   one of these values
+//	value:"path"        a file name, as are "file" and "dir"
+//	value:"status,..."  a comma-separated list, where "!" may precede an item
 //
 // A field is a bool, string, int, time.Duration or []string, or its pointer
 // implements flag.Value or encoding.TextUnmarshaler. Its value when Bind
@@ -160,6 +177,9 @@ func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Fl
 		}
 		f.Secret, val.secret = true, true
 	}
+	if !f.Secret {
+		f.Choices = choices(f.Value, v.Addr().Interface())
+	}
 	if !v.IsZero() {
 		f.Default = val.String()
 	}
@@ -173,4 +193,22 @@ func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Fl
 		fs.Var(val, n, f.Help)
 	}
 	return f, nil
+}
+
+func choices(value string, field any) []string {
+	if c, ok := field.(Chooser); ok {
+		return c.Choices()
+	}
+	if strings.Contains(value, "|") && !IsPath(value) {
+		return strings.Split(value, "|")
+	}
+	return nil
+}
+
+// IsPath reports whether a value or argument with this name in help is a file
+// name: "path", "file" or "dir", also as one of several ("name|dir").
+func IsPath(name string) bool {
+	return slices.ContainsFunc(strings.Split(name, "|"), func(n string) bool {
+		return n == "path" || n == "file" || n == "dir"
+	})
 }

@@ -80,11 +80,13 @@ type serveOpts struct {
 
 ## Optional conventions
 
-Two packages hold conventions a program can take or leave:
+These packages hold conventions a program can take or leave:
 
 - `guide`: `guide.Command` makes a `guide` command from embedded Markdown. It
   adds a reference of every command and flag, generated from the table.
   `--short` prints only the summary, and `--json` only the reference, as JSON.
+- `completion`: `completion.Command` makes a command that sets up Tab
+  completion (see below).
 - `output`: a `-o text|json` flag, and `output.Errors` for `App.OnError`, which
   reports errors as one JSON object when the caller asked for JSON, usage errors
   included. For a different flag, pass `output.Errors` your own test:
@@ -96,6 +98,58 @@ app.OnError = output.Errors(func(flags map[string]string) bool { return flags["j
 ```json
 {"status":"error","kind":"usage","error":"unknown flag --nope (...)","hint":"...","exit_code":2}
 ```
+
+## Shell completion
+
+For bash. A program opts in with a line in its table, naming every command it's
+installed as (none: the program's name):
+
+```go
+completion.Command(command{Group: "Help"}, "j-task", "jt"),
+```
+
+Its user then runs `j-task completion install` once. That writes a small script
+for each name where the bash-completion package loads it on demand, so `.bashrc`
+stays as it is. The script asks the program for suggestions, so it doesn't go
+stale. `j-task completion bash` prints it instead.
+
+Commands, aliases, `help` and flag names complete from the table. Values come
+from what a flag already says about itself:
+
+```go
+type listOpts struct {
+	Format string `flag:"o" value:"text|json" help:"output"`           // one of these
+	Type   Type   `flag:"type" help:"only this type"`                  // Type's Choices() []string
+	Status Match  `flag:"status" value:"status,..." help:"only these"` // a list: ready,!triage
+	Body   string `flag:"body-file" value:"path" help:"read it from a file"`
+}
+```
+
+`path`, `file` and `dir` mean a file name, in `Command.Args` too
+(`"<name> [path]"`), and bash completes those itself. Anything else, such as
+ids, comes from `Command.Complete`:
+
+```go
+Complete: func(inv *invocation, w cli.Word) ([]string, error) {
+	switch {
+	case w.Flag == "p":
+		return projectNames()
+	case w.Flag == "area":
+		return areaNames(w.Given("p"))
+	case w.Flag == "" && len(inv.Args) == 0: // the first argument
+		return ticketIDs()
+	}
+	return nil, nil
+},
+```
+
+It runs on each Tab, without the command, `Validate` or a complete command line,
+so keep it local and quick. An error or panic means no suggestions. To see it,
+call `app.Complete` from a test: `app.Complete([]string{"show", "api-"})`. The
+values of `secret` flags are never looked up or suggested.
+
+A `cli.NewSingle` program has no commands to add this to, but can call
+`completion.Script` or `completion.Install` itself.
 
 ## Agents and people
 
@@ -110,8 +164,10 @@ The tools are run by AI agents as much as by people, so for both:
 
 - `.` (package `cli`): command table, dispatch, help, exit codes, signals,
   version.
-- `guide/`, `output/`: the optional conventions above.
+- `guide/`, `completion/`, `output/`: the optional conventions above.
 - `flags/`: flags from tagged structs, and flag and argument parsing.
+- `internal/bash/`: the completion script and its side of the conversation. The
+  suggestions themselves are `App.Complete`'s, for any shell.
 - `internal/suggest/`: "did you mean" matching.
 
 ## Scope

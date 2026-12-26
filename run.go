@@ -91,8 +91,13 @@ func (a *App[I]) given(args []string) map[string]string {
 	if err != nil {
 		return nil
 	}
-	given := flags.Scan(b.fs, r.rest, r.command.TextAfter)
-	for _, f := range b.flags {
+	return a.byEveryName(b.flags, flags.Scan(b.fs, r.rest, r.command.TextAfter))
+}
+
+// byEveryName completes given, flag values by the name typed: under each name
+// a flag has, from the environment too, and without secrets.
+func (a *App[I]) byEveryName(bound []flags.Flag, given map[string]string) map[string]string {
+	for _, f := range bound {
 		val, ok := "", false
 		for _, n := range f.Names {
 			if v, given := given[n]; given {
