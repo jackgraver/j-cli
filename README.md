@@ -41,6 +41,10 @@ app.Main()
 - `Command.Details` adds text, such as examples, to a command's own help.
 - `-h`/`--help` and `help [command]` print help to stdout and exit 0. Help for
   an unknown command is a usage error.
+- A command that needs arguments but is given nothing at all prints its help to
+  stderr, then the error, and exits 2. An `App.OnError` of your own gets that
+  help as `Failure.Help`. A group, or a program with commands, also prints its
+  help.
 - A program with a `version` command also answers to `--version`.
 - `App.Main` runs the command, prints an error as `prog: message` and exits.
   `App.Run` returns the exit status, and `App.Dispatch` the error.
