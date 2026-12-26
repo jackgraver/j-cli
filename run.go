@@ -41,7 +41,7 @@ func (a *App[I]) Run(args []string) int {
 		if report == nil {
 			report = PrintError
 		}
-		report(Failure{Program: a.Table.Program, Flags: a.given(args), Err: err, Stdout: a.Stdout, Stderr: a.Stderr})
+		report(Failure{Program: a.Table.Program, Flags: a.given(args), Err: err, Help: a.bareHelp(args, err), Stdout: a.Stdout, Stderr: a.Stderr})
 	}
 	return ExitCode(err)
 }
@@ -53,13 +53,34 @@ type Failure struct {
 	// report the error: did the caller ask for JSON? They include those after
 	// a flag that didn't parse, and those set by an environment variable, but
 	// no secrets. A bool flag's value is "true" if it had none.
-	Flags          map[string]string
-	Err            error
+	Flags map[string]string
+	Err   error
+	// Help is the command's help if it needs arguments and was given nothing
+	// after its name, not even a flag; otherwise "".
+	Help           string
 	Stdout, Stderr io.Writer
 }
 
-// PrintError reports f as one line on Stderr, "prog: message".
-func PrintError(f Failure) { fmt.Fprintf(f.Stderr, "%s: %v\n", f.Program, f.Err) }
+// PrintError reports f as one line on Stderr, "prog: message", below f.Help
+// if there is any.
+func PrintError(f Failure) {
+	if f.Help != "" {
+		fmt.Fprintln(f.Stderr, f.Help)
+	}
+	fmt.Fprintf(f.Stderr, "%s: %v\n", f.Program, f.Err)
+}
+
+func (a *App[I]) bareHelp(args []string, err error) string {
+	if !errors.Is(err, errMissingArgument) {
+		return ""
+	}
+	r, err := a.route(args)
+	if err != nil || r.command == nil || len(r.rest) > 0 {
+		return ""
+	}
+	help, _ := a.CommandHelp(r.command)
+	return help
+}
 
 func (a *App[I]) given(args []string) map[string]string {
 	r, err := a.route(args)

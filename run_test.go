@@ -28,6 +28,47 @@ func TestRunReportsErrors(t *testing.T) {
 	}
 }
 
+func TestBareCommandShowsHelp(t *testing.T) {
+	const areaMissing = "prog: missing argument (usage: prog project area add <area> [flags])\n"
+	const noteMissing = "prog: missing argument (usage: prog sub note [flags] <id> <text>...)\n"
+	for args, want := range map[string]struct {
+		help   string // the command whose help comes first
+		stderr string
+	}{
+		"project area add":          {"project area add", areaMissing},
+		"project areas add":         {"project area add", areaMissing},
+		"project area add --step 3": {"", areaMissing},
+		"project area add --":       {"", areaMissing},
+		"project area add --nope":   {"", "prog: unknown flag --nope (run \"prog project area add -h\" for usage, or put -- before text that isn't a flag)\n"},
+		"sub note":                  {"sub note", noteMissing},
+		"sub note 1.2":              {"", noteMissing},
+	} {
+		app, stdout, stderr := newTreeApp(t, nil)
+		if want.help != "" {
+			app.Run(append([]string{"help"}, strings.Fields(want.help)...))
+			want.stderr = stdout.String() + "\n" + want.stderr
+			stdout.Reset()
+		}
+		if code := app.Run(strings.Fields(args)); code != ExitUsage || stderr.String() != want.stderr || stdout.Len() != 0 {
+			t.Errorf("%q: exit %d, stdout %q, stderr:\n%s\nwant:\n%s", args, code, stdout, stderr, want.stderr)
+		}
+	}
+}
+
+func TestBareCommandTellsUsageFailed(t *testing.T) {
+	ta := newTestApp(t)
+	if code := ta.app.Run([]string{"merge"}); code != ExitUsage || len(ta.usageFailed) != 1 || !ta.usageFailed[0] {
+		t.Errorf("exit %d, UsageFailed calls %v; want 2 and one with parsed=true", code, ta.usageFailed)
+	}
+}
+
+func TestParsePrintsNothingForABareCommand(t *testing.T) {
+	app, stdout, stderr := newTreeApp(t, nil)
+	if _, _, _, err := app.Parse([]string{"sub", "note"}); ExitCode(err) != ExitUsage || stdout.Len()+stderr.Len() != 0 {
+		t.Errorf("err %v, stdout %q, stderr %q; want a usage error and no output", err, stdout, stderr)
+	}
+}
+
 func TestRunLeavesShownErrorsAlone(t *testing.T) {
 	version := cmd("x")
 	version.run = func(context.Context, testInv, any) error {

@@ -51,6 +51,34 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+func TestBareCommandWithJSONFromTheEnvironment(t *testing.T) {
+	type opts struct {
+		Format string `flag:"o" env:"FORMAT" help:"format"`
+	}
+	table, err := cli.NewTable("prog", []string{"G"},
+		cli.NewCommand(cli.Command[*cli.Call]{Name: "new", Group: "G", Summary: "make one", Args: "<x>", MinArgs: 1, MaxArgs: 1}, opts{},
+			func(context.Context, *cli.Call, *opts) error { return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const jsonError = `{"status":"error","kind":"usage","error":"missing argument (usage: prog new <x> [flags])","hint":"usage: prog new <x> [flags]","exit_code":2}` + "\n"
+	const textError = "Usage: prog new <x> [flags]\n\nmake one\n\nFlags:\n  -o string\n        format [$FORMAT]\n\nprog: missing argument (usage: prog new <x> [flags])\n"
+	for format, want := range map[string]struct{ stdout, stderr string }{
+		"json": {jsonError, ""},
+		"":     {"", textError},
+	} {
+		var stdout, stderr bytes.Buffer
+		app := &cli.App[*cli.Call]{
+			Table: table, Stdout: &stdout, Stderr: &stderr, OnError: Errors(AskedForJSON),
+			LookupEnv: func(string) (string, bool) { return format, true },
+		}
+		code := app.Run([]string{"new"})
+		if code != cli.ExitUsage || stdout.String() != want.stdout || stderr.String() != want.stderr {
+			t.Errorf("FORMAT=%q: exit %d\nstdout %q\n  want %q\nstderr %q\n  want %q", format, code, &stdout, want.stdout, &stderr, want.stderr)
+		}
+	}
+}
+
 func TestErrorKinds(t *testing.T) {
 	boom := errors.New("boom")
 	for want, err := range map[string]error{
