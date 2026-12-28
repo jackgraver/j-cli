@@ -71,8 +71,6 @@ func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
 	return b.String()
 }
 
-// guidePointer sends agents that start at the program's help to its guide, or
-// is "" if it has none.
 func (a *App[I]) guidePointer() string {
 	c := a.guide()
 	if c == nil {

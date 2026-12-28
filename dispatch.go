@@ -56,7 +56,7 @@ type App[I any] struct {
 	// ErrShown, which keeps its exit status.
 	OnError func(Failure)
 	// NoGuide is why the program has no guide command, such as "a daemon
-	// that agents don't run". Without one, Check wants a guide.
+	// that agents don't run". If it's empty, Check wants a guide.
 	NoGuide string
 }
 
@@ -154,7 +154,6 @@ func (a *App[I]) Check() error {
 	return errors.Join(errs...)
 }
 
-// guide is the program's guide command, or nil.
 func (a *App[I]) guide() *Command[I] {
 	if c, ok := a.Table.Lookup("guide"); ok && c.subs == nil {
 		return c
