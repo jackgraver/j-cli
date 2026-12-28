@@ -82,13 +82,36 @@ type serveOpts struct {
 - `Command.TextAfter: 1` keeps everything after the first argument as text, so
   `prog note 12 drop the --force flag` works without quoting. Flags go before it.
 
+## Guide for agents
+
+Every program with commands has a `guide` command, which tells AI agents how to
+use the version that is installed. `guide.Command` makes one from embedded
+Markdown:
+
+```go
+//go:embed guide.md
+var guideText string
+
+var doc = guide.Doc{Text: guideText, Version: version}
+
+// in the table:
+guide.Command(cli.Command[*cli.Call]{Group: "Help"}, doc),
+```
+
+- It adds a reference of every command and flag, generated from the table.
+  `--short` prints only the start of the guide, to the end of its
+  `## Short version` section, and `--json` only the reference, as JSON.
+- `app.Check()` fails without a top-level `guide`. A handwritten one counts too.
+  A program agents don't run sets `App.NoGuide` to the reason. `cli.NewSingle`
+  programs are exempt.
+- `doc.Check()`, also for a test, fails if the guide is empty or has no short
+  version.
+- The program's help ends by sending agents to the guide.
+
 ## Optional conventions
 
 These packages hold conventions a program can take or leave:
 
-- `guide`: `guide.Command` makes a `guide` command from embedded Markdown. It
-  adds a reference of every command and flag, generated from the table.
-  `--short` prints only the summary, and `--json` only the reference, as JSON.
 - `completion`: `completion.Command` makes a command that sets up Tab
   completion (see below).
 - `output`: a `-o text|json` flag, and `output.Errors` for `App.OnError`, which
@@ -168,7 +191,8 @@ The tools are run by AI agents as much as by people, so for both:
 
 - `.` (package `cli`): command table, dispatch, help, exit codes, signals,
   version.
-- `guide/`, `completion/`, `output/`: the optional conventions above.
+- `guide/`: the guide command.
+- `completion/`, `output/`: the optional conventions above.
 - `flags/`: flags from tagged structs, and flag and argument parsing.
 - `internal/bash/`: the completion script and its side of the conversation. The
   suggestions themselves are `App.Complete`'s, for any shell.

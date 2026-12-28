@@ -1,4 +1,4 @@
-// Package guide is an optional guide command: it prints a program's operating
+// Package guide makes the guide command that App.Check wants: it prints a program's operating
 // guide for AI agents, embedded in the binary so that it matches the
 // installed version, followed by a reference generated from the command table.
 package guide
@@ -20,6 +20,21 @@ type Doc struct {
 	// Version is the version stamped into the build, or "" (see
 	// cli.Version).
 	Version string
+}
+
+// Check reports a guide that is empty or has no short version, for which
+// --short would print the whole guide. Call it from a test.
+func (d Doc) Check() error {
+	if strings.TrimSpace(d.Text) == "" {
+		return errors.New("the guide is empty")
+	}
+	_, after, found := strings.Cut(d.Text, shortHeading)
+	section, _, _ := strings.Cut("\n"+after, "\n## ")
+	if !found || strings.TrimSpace(section) == "" {
+		return cli.WithHint(errors.New("the guide has no short version"),
+			`put what an agent needs first under a "## Short version" heading`)
+	}
+	return nil
 }
 
 type options struct {

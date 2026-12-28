@@ -85,3 +85,33 @@ func TestGuideJSON(t *testing.T) {
 		t.Error("the reference shows a secret's default")
 	}
 }
+
+func TestDocCheck(t *testing.T) {
+	if err := (Doc{Text: text}).Check(); err != nil {
+		t.Error(err)
+	}
+	for in, want := range map[string]string{
+		" \n":                          "empty",
+		"# prog\n\n## More\n":          "no short version",
+		"# prog\n\n## Short version\n": "no short version",
+		"# prog\n\n## Short version\n## More\n\nDetails.\n": "no short version",
+	} {
+		if err := (Doc{Text: in}).Check(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+}
+
+func TestHelpPointsToGuide(t *testing.T) {
+	table, err := cli.NewTable("prog", []string{"Help"}, Command(cli.Command[*cli.Call]{Group: "Help"}, Doc{Text: text}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &cli.App[*cli.Call]{Table: table}
+	if err := app.Check(); err != nil {
+		t.Error(err)
+	}
+	if help := app.Help(); !strings.HasSuffix(help, "\nAI agents: run \"prog guide --short\" first.\n") {
+		t.Errorf("got:\n%s", help)
+	}
+}
