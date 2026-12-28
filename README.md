@@ -74,6 +74,10 @@ type serveOpts struct {
   counts as unset, one for a `[]string` is split at commas, and a bad value is a
   config error (exit 3).
 - `secret:"true"` keeps the value out of help and errors.
+- `bare:"known"` makes the value optional: `--pull` at the end or before another
+  flag means `--pull=known`. Any other word after it is still its value, so
+  arguments go before it: `prog host web-01 --pull`. A value that starts with
+  `-` needs `=`.
 - `Call.IsSet` is true only for flags given on the command line.
 - `Command.TextAfter: 1` keeps everything after the first argument as text, so
   `prog note 12 drop the --force flag` works without quoting. Flags go before it.

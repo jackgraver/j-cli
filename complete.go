@@ -125,6 +125,9 @@ func (a *App[I]) completeWord(c *Command[I], before []string, typed string) (Sug
 	}
 
 	name, assigned := line.Awaits, ""
+	if line.AwaitsOptional && strings.HasPrefix(typed, "-") {
+		name = ""
+	}
 	if name == "" && !line.NoFlags && strings.HasPrefix(typed, "-") {
 		var hasValue bool
 		if name, _, hasValue = strings.Cut(strings.TrimLeft(typed, "-"), "="); !hasValue {

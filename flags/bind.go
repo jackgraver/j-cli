@@ -15,7 +15,10 @@ type Flag struct {
 	Names []string `json:"names"`
 	// Value names the flag's argument in help ("path"); "" for a bool.
 	Value string `json:"value,omitempty"`
-	Help  string `json:"help,omitempty"`
+	// Bare is the value the flag has when given without one, or "" if it
+	// needs one.
+	Bare string `json:"bare,omitempty"`
+	Help string `json:"help,omitempty"`
 	// Default is the preset value as help shows it; "" when it's the
 	// zero value, which help doesn't mention, or a secret.
 	Default string `json:"default,omitempty"`
@@ -35,7 +38,8 @@ type Flag struct {
 // values, or a comma-separated list of them, so completion and help know them.
 type Chooser interface{ Choices() []string }
 
-// Synopsis is how help spells the flag: "-v, --verbose" or "--tail N".
+// Synopsis is how help spells the flag: "-v, --verbose", "--tail N", or
+// "--pull [host]" if the value is optional.
 // One-letter names take one dash and longer ones two, though Parse
 // accepts either.
 func (f Flag) Synopsis() string {
@@ -48,7 +52,9 @@ func (f Flag) Synopsis() string {
 		names = append(names[len(names)-1:], names[:len(names)-1]...)
 	}
 	s := strings.Join(names, ", ")
-	if f.Value != "" {
+	if f.Bare != "" {
+		s += " [" + f.Value + "]"
+	} else if f.Value != "" {
 		s += " " + f.Value
 	}
 	return s
@@ -63,6 +69,9 @@ func (f Flag) Description() string {
 	}
 	if f.Repeatable {
 		s += " (repeatable)"
+	}
+	if f.Bare != "" {
+		s += " (without a value: " + f.Bare + ")"
 	}
 	if f.Default != "" {
 		s += " (default " + f.Default + ")"
@@ -95,6 +104,15 @@ func Dashed(name string) string {
 // The tag's first name is the flag, any others are aliases for it; value
 // names the argument in help (default: the field's type), env the variable
 // ApplyEnv reads, and secret keeps the value out of help and errors.
+//
+// bare makes the value optional, and is what the flag is set to without one:
+//
+//	Pull string `flag:"pull" value:"hosts" bare:"known" help:"hosts to pull from"`
+//
+// "--pull" means "known" when it comes last or before a word that starts with
+// "-". Any other word after it is its value, even one meant as a positional,
+// and a value that starts with "-" needs "=": "--pull=-x". A bool or secret
+// flag can't have bare.
 //
 // Shell completion reads value too, so it's worth keeping to these forms:
 //
@@ -177,6 +195,12 @@ func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Fl
 		}
 		f.Secret, val.secret = true, true
 	}
+	if bare, ok := field.Tag.Lookup("bare"); ok {
+		if err := checkBare(bare, val, field.Type); err != nil {
+			return f, err
+		}
+		f.Bare, val.bare = bare, bare
+	}
 	if !f.Secret {
 		f.Choices = choices(f.Value, v.Addr().Interface())
 	}
@@ -193,6 +217,26 @@ func bindField(fs *flag.FlagSet, field reflect.StructField, v reflect.Value) (Fl
 		fs.Var(val, n, f.Help)
 	}
 	return f, nil
+}
+
+func checkBare(bare string, val *value, typ reflect.Type) error {
+	switch {
+	case val.isBool:
+		return fmt.Errorf("a bool flag takes no bare value")
+	case val.secret:
+		return fmt.Errorf("a secret flag can't have a bare value, which help would show")
+	case bare == "":
+		return fmt.Errorf("empty bare value")
+	}
+	scratch := reflect.New(typ).Interface()
+	if _, ok := scratch.(flag.Value); ok {
+		// Its Set may need state that only the real field has.
+		return nil
+	}
+	if err := newValue(scratch).Set(bare); err != nil {
+		return fmt.Errorf("bad bare value %q: %w", bare, err)
+	}
+	return nil
 }
 
 func choices(value string, field any) []string {
