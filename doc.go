@@ -6,5 +6,6 @@
 // It writes only to the io.Writers it is given. App.Main is the exception:
 // it connects a program to the process's arguments, streams and exit status.
 //
-// Packages guide, completion and output are optional conventions on top.
+// Package guide makes the guide for AI agents that App.Check wants every
+// program to have. Packages completion and output are optional conventions.
 package cli

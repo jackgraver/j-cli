@@ -55,6 +55,9 @@ type App[I any] struct {
 	// command that has reported its own error returns it joined with
 	// ErrShown, which keeps its exit status.
 	OnError func(Failure)
+	// NoGuide is why the program has no guide command, such as "a daemon
+	// that agents don't run". If it's empty, Check wants a guide.
+	NoGuide string
 }
 
 // Dispatch runs the command args name:
@@ -131,8 +134,10 @@ func (a *App[I]) Parse(args []string) (*Command[I], I, any, error) {
 
 // Check reports mistakes in the program itself that would otherwise only
 // show once someone runs the affected command, such as options that can't
-// be bound. Dispatch doesn't call it, so it costs nothing at startup: call
-// it from a test.
+// be bound. It also wants a top-level guide command, for the AI agents that
+// run the program (see package guide), unless NoGuide says why there is none
+// or it's a NewSingle program. Dispatch doesn't call it, so it costs nothing
+// at startup: call it from a test.
 func (a *App[I]) Check() error {
 	if a.Table == nil {
 		return errors.New("App needs a Table")
@@ -142,7 +147,18 @@ func (a *App[I]) Check() error {
 		_, err := a.Flags(c)
 		errs = append(errs, err)
 	}
+	if a.Table.single == nil && a.NoGuide == "" && a.guide() == nil {
+		errs = append(errs, WithHint(fmt.Errorf("%s has no guide command", a.Table.Program),
+			"add guide.Command to its table, or say why not in App.NoGuide"))
+	}
 	return errors.Join(errs...)
+}
+
+func (a *App[I]) guide() *Command[I] {
+	if c, ok := a.Table.Lookup("guide"); ok && c.subs == nil {
+		return c
+	}
+	return nil
 }
 
 // route is where the words at the front of args lead.

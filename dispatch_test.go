@@ -245,7 +245,9 @@ func TestDispatchUnknownCommand(t *testing.T) {
 }
 
 func TestCheckFindsOptionsThatCannotBind(t *testing.T) {
-	if err := newTestApp(t).app.Check(); err != nil {
+	good := newTestApp(t).app
+	good.NoGuide = "a test"
+	if err := good.Check(); err != nil {
 		t.Errorf("a good app: %v", err)
 	}
 	type badOpts struct {

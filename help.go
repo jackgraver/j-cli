@@ -2,7 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/jackgraver/j-cli/flags"
 )
 
 // Help is the program's help: Intro, the commands grouped in the table's
@@ -62,7 +65,24 @@ func (a *App[I]) tableHelp(t *Table[I], group *Command[I]) string {
 		b.WriteString("\n" + strings.TrimRight(a.Outro, "\n") + "\n")
 	}
 	fmt.Fprintf(&b, "\nRun \"%s <command> -h\" (or \"%s <command>\") for a command's flags.\n", prog, join(a.Table.Program, "help", t.path))
+	if group == nil {
+		b.WriteString(a.guidePointer())
+	}
 	return b.String()
+}
+
+func (a *App[I]) guidePointer() string {
+	c := a.guide()
+	if c == nil {
+		return ""
+	}
+	line := join(a.Table.Program, "guide")
+	// Options that can't be bound are Check's to report.
+	bound, _ := a.Flags(c)
+	if slices.ContainsFunc(bound, func(f flags.Flag) bool { return slices.Contains(f.Names, "short") }) {
+		line += " --short"
+	}
+	return fmt.Sprintf("AI agents: run \"%s\" first.\n", line)
 }
 
 const maxColumnWidth = 28
