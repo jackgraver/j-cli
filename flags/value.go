@@ -15,6 +15,7 @@ type value struct {
 	get          func() string
 	defaultLabel string
 	isBool       bool
+	bare         string // the value when given without one; "" if it needs one
 	list         bool
 	secret       bool
 }

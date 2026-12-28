@@ -60,8 +60,8 @@ func parse(fs *flag.FlagSet, args []string, textAfter int) ([]string, error) {
 			return nil, &UnknownError{Name: name}
 		}
 		if !hasVal {
-			if isBool(f) {
-				val = "true"
+			if implied, ok := impliedValue(f, args[i+1:]); ok {
+				val = implied
 			} else if i++; i < len(args) {
 				val = args[i]
 			} else {
@@ -95,16 +95,20 @@ func Scan(fs *flag.FlagSet, args []string, after int) map[string]string {
 			continue
 		}
 		name, val, hasVal := splitFlag(arg)
-		takesNext := i+1 < len(args) && !looksLikeFlag(args[i+1])
+		implied, takesNext := "true", i+1 < len(args) && !looksLikeFlag(args[i+1])
 		if fs != nil {
 			f := fs.Lookup(name)
 			if f == nil {
 				continue
 			}
-			takesNext = !isBool(f) && i+1 < len(args)
+			if v, ok := impliedValue(f, args[i+1:]); ok {
+				implied, takesNext = v, false
+			} else {
+				takesNext = i+1 < len(args)
+			}
 		}
 		if !hasVal {
-			val = "true"
+			val = implied
 			if takesNext {
 				i++
 				val = args[i]
@@ -122,6 +126,9 @@ type Partial struct {
 	Given map[string]string
 	// Awaits is the flag whose value comes next, or "".
 	Awaits string
+	// AwaitsOptional says that Awaits can do without a value, so a flag may
+	// come next instead. Until then Given has its bare value.
+	AwaitsOptional bool
 	// NoFlags says that what comes next is an argument even if it looks like
 	// a flag.
 	NoFlags bool
@@ -148,8 +155,11 @@ func ParsePartial(fs *flag.FlagSet, args []string, after int) Partial {
 			continue
 		}
 		if !hasVal {
-			if isBool(f) {
-				val = "true"
+			if implied, ok := impliedValue(f, args[i+1:]); ok {
+				val = implied
+				if !isBool(f) && i+1 == len(args) {
+					p.Awaits, p.AwaitsOptional = name, true
+				}
 			} else if i++; i < len(args) {
 				val = args[i]
 			} else {
@@ -210,6 +220,19 @@ func looksLikeFlag(arg string) bool { return len(arg) > 1 && arg[0] == '-' }
 
 func splitFlag(arg string) (name, value string, hasValue bool) {
 	return strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
+}
+
+// impliedValue is the value of f when it's given without "=" before rest. It
+// reports false if rest has to start with the value instead.
+func impliedValue(f *flag.Flag, rest []string) (string, bool) {
+	if isBool(f) {
+		return "true", true
+	}
+	v, ok := f.Value.(*value)
+	if !ok || v.bare == "" || len(rest) > 0 && !looksLikeFlag(rest[0]) {
+		return "", false
+	}
+	return v.bare, true
 }
 
 func isBool(f *flag.Flag) bool {

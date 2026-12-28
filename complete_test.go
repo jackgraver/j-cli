@@ -33,6 +33,7 @@ type compOpts struct {
 	Pin     color    `flag:"pin" secret:"true" value:"red|green" help:"pin"`
 	Limit   int      `flag:"n,limit" help:"limit"`
 	All     bool     `flag:"all" help:"all"`
+	Pull    string   `flag:"pull" value:"near|far" bare:"known" help:"pull"`
 }
 
 func compApp(t *testing.T) *App[*Call] {
@@ -225,5 +226,22 @@ func BenchmarkCompleteQuery(b *testing.B) {
 	app := benchApp(b)
 	for b.Loop() {
 		_ = app.Dispatch([]string{bash.QueryFlag, "bash", "prog command29 --project x --l", "--l"})
+	}
+}
+
+func TestCompleteAfterBareFlag(t *testing.T) {
+	app := compApp(t)
+	for _, tc := range []struct{ line, want string }{
+		{"show --pull ", "near far"},
+		{"show --pull f", "far"},
+		{"show --pull --al", "--all"},
+		{"show --pull --pu", ""},
+		{"show --pull --mode=f", "--mode=fast"},
+		{"show --pull --all id-", "id-1 id-2"},
+	} {
+		s, err := app.Complete(strings.Split(tc.line, " "))
+		if got := strings.Join(s.Values, " "); err != nil || got != tc.want {
+			t.Errorf("%q: got %q, %v, want %q", tc.line, got, err, tc.want)
+		}
 	}
 }
