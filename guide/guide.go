@@ -1,6 +1,7 @@
-// Package guide makes the guide command that App.Check wants: it prints a program's operating
-// guide for AI agents, embedded in the binary so that it matches the
-// installed version, followed by a reference generated from the command table.
+// Package guide makes the guide command that App.Check wants: it prints a
+// program's operating guide for AI agents, embedded in the binary so that it
+// matches the installed version, followed by a reference generated from the
+// command table.
 package guide
 
 import (

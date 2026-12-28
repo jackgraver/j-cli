@@ -136,8 +136,8 @@ func (a *App[I]) Parse(args []string) (*Command[I], I, any, error) {
 // show once someone runs the affected command, such as options that can't
 // be bound. It also wants a top-level guide command, for the AI agents that
 // run the program (see package guide), unless NoGuide says why there is none
-// or it's a NewSingle program. Dispatch doesn't call it, so it costs nothing at startup: call
-// it from a test.
+// or it's a NewSingle program. Dispatch doesn't call it, so it costs nothing
+// at startup: call it from a test.
 func (a *App[I]) Check() error {
 	if a.Table == nil {
 		return errors.New("App needs a Table")
