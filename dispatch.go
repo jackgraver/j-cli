@@ -253,9 +253,12 @@ func (a *App[I]) parse(c *Command[I], args []string) (I, any, error) {
 		return b.inv, nil, err
 	}
 
-	if c.TextAfter > 0 {
+	switch {
+	case c.WrapsProgram:
+		call.Args, err = flags.ParseProgram(b.fs, args, c.TextAfter)
+	case c.TextAfter > 0:
 		call.Args, err = flags.ParseText(b.fs, args, c.TextAfter)
-	} else {
+	default:
 		call.Args, err = flags.Parse(b.fs, args)
 	}
 	if errors.Is(err, flag.ErrHelp) {
