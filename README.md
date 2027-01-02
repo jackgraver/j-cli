@@ -81,6 +81,8 @@ type serveOpts struct {
 - `Call.IsSet` is true only for flags given on the command line.
 - `Command.TextAfter: 1` keeps everything after the first argument as text, so
   `prog note 12 drop the --force flag` works without quoting. Flags go before it.
+- Add `Command.WrapsProgram` if that first argument is a program to run:
+  `prog run cat -- -file` then keeps the `--`, which is dropped before text.
 
 ## Guide for agents
 

@@ -87,7 +87,7 @@ func (c *Command[I]) check(groups []string) error {
 		if len(c.subs) == 0 {
 			return fmt.Errorf("the group has no commands")
 		}
-		if c.Args != "" || c.MinArgs != 0 || c.MaxArgs != 0 || c.TextAfter != 0 || c.Shared != 0 || c.Interrupt || c.Complete != nil {
+		if c.Args != "" || c.MinArgs != 0 || c.MaxArgs != 0 || c.TextAfter != 0 || c.WrapsProgram || c.Shared != 0 || c.Interrupt || c.Complete != nil {
 			return fmt.Errorf("a group takes no arguments, Shared, Interrupt or Complete: set them on its commands")
 		}
 		return nil
@@ -99,6 +99,8 @@ func (c *Command[I]) check(groups []string) error {
 		return fmt.Errorf("Args %q doesn't match MaxArgs %d", c.Args, c.MaxArgs)
 	case c.TextAfter < 0 || c.TextAfter > 0 && c.MaxArgs != Unlimited:
 		return fmt.Errorf("TextAfter %d needs to be positive and MaxArgs Unlimited", c.TextAfter)
+	case c.WrapsProgram && c.TextAfter == 0:
+		return fmt.Errorf("WrapsProgram needs TextAfter: the number of arguments up to and including the program")
 	}
 	return nil
 }

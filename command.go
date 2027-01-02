@@ -33,6 +33,10 @@ type Command[I any] struct {
 	// the command's own flags must come before them. It needs MaxArgs
 	// Unlimited, and the words arrive in Call.Args one by one.
 	TextAfter int
+	// WrapsProgram says that the command runs another program: the last of
+	// the TextAfter positionals names it and the text is its arguments. They
+	// are all kept, even a "--" right before them, which is otherwise dropped.
+	WrapsProgram bool
 	// Shared says which of the binary's common flags the command takes,
 	// as a bit set whose meaning belongs to the binary (App.Shared).
 	Shared uint

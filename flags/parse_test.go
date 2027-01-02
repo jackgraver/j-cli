@@ -104,6 +104,42 @@ func TestParseText(t *testing.T) {
 	}
 }
 
+func TestParseProgram(t *testing.T) {
+	for _, tt := range []struct {
+		args  string
+		after int
+		pos   string
+		x     bool
+	}{
+		{"cat -- -file", 1, "cat -- -file", false},
+		{"cat -x -h --nope=1", 1, "cat -x -h --nope=1", false},
+		{"cat a -- b", 1, "cat a -- b", false},
+		{"cat -- --", 1, "cat -- --", false},
+		{"cat --", 1, "cat --", false},
+		{"cat", 1, "cat", false},
+		{"-x cat -- -x", 1, "cat -- -x", true},
+		{"-x -- cat -- -x", 1, "cat -- -x", true},
+		{"-- -odd -- a", 1, "-odd -- a", false},
+		{"box -x cat -- -x", 2, "box cat -- -x", true},
+		{"box -- cat -- -x", 2, "box cat -- -x", false},
+	} {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		x := fs.Bool("x", false, "")
+		got, err := ParseProgram(fs, strings.Fields(tt.args), tt.after)
+		if err != nil || !slices.Equal(got, strings.Fields(tt.pos)) || *x != tt.x {
+			t.Errorf("%q after %d: got %q x=%v, %v; want %q x=%v", tt.args, tt.after, got, *x, err, tt.pos, tt.x)
+		}
+	}
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	if _, err := ParseProgram(fs, []string{"-h"}, 1); !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("-h before the program: err = %v, want flag.ErrHelp", err)
+	}
+	var unknown *UnknownError
+	if _, err := ParseProgram(fs, []string{"--nope", "cat"}, 1); !errors.As(err, &unknown) {
+		t.Errorf("--nope before the program: err = %v, want an UnknownError", err)
+	}
+}
+
 func TestScan(t *testing.T) {
 	for args, want := range map[string]map[string]string{
 		"-x word --sep --nope a": {"x": "true", "sep": "--nope"},

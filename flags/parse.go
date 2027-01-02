@@ -23,7 +23,7 @@ func (e *UnknownError) Error() string { return "unknown flag " + Dashed(e.Name) 
 // after it would be silently discarded, so `prog run . --no-push` would
 // push.
 func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
-	return parse(fs, args, -1)
+	return parse(fs, args, -1, false)
 }
 
 // ParseText is Parse for a command that ends in free text: once it has
@@ -31,17 +31,25 @@ func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
 // included. One "--" right before the text is dropped, for callers who quote
 // it out of habit.
 func ParseText(fs *flag.FlagSet, args []string, after int) ([]string, error) {
-	return parse(fs, args, after)
+	return parse(fs, args, after, false)
 }
 
-func parse(fs *flag.FlagSet, args []string, textAfter int) ([]string, error) {
+// ParseProgram is ParseText for a command that runs another program, where
+// positional number after is that program and the rest its arguments. A "--"
+// right after the program is kept too, as it may mean something to it.
+func ParseProgram(fs *flag.FlagSet, args []string, after int) ([]string, error) {
+	return parse(fs, args, after, true)
+}
+
+func parse(fs *flag.FlagSet, args []string, textAfter int, keepDashes bool) ([]string, error) {
 	var positional []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
+		inText := len(positional) == textAfter
+		if arg == "--" && !(inText && keepDashes) {
 			return append(positional, args[i+1:]...), nil
 		}
-		if len(positional) == textAfter {
+		if inText {
 			return append(positional, args[i:]...), nil
 		}
 		if !looksLikeFlag(arg) {

@@ -37,6 +37,7 @@ func newTreeApp(t *testing.T, env map[string]string) (app *App[*Call], stdout, s
 		),
 		NewGroup(command{Name: "sub", Group: "Main", Summary: "manage subtasks"},
 			leaf(command{Name: "note", Args: "<id> <text>...", MinArgs: 2, MaxArgs: Unlimited, TextAfter: 1}),
+			leaf(command{Name: "run", Args: "<program> [argument...]", MinArgs: 1, MaxArgs: Unlimited, TextAfter: 1, WrapsProgram: true}),
 		),
 		leaf(command{Name: "show", Group: "Main"}),
 	)
@@ -54,6 +55,7 @@ func TestNestedDispatch(t *testing.T) {
 		"project add x --step 2":             `project add ["x"] step=2 set=true`,
 		"project areas ls":                   `project area list [] step=0 set=false`,
 		"sub note 1.2 use --step 3 -h":       `sub note ["1.2" "use" "--step" "3" "-h"] step=0 set=false`,
+		"sub run --step 3 cat -- -file":      `sub run ["cat" "--" "-file"] step=3 set=true`,
 		"sub note --step 3 1.2 -- --help me": `sub note ["1.2" "--help" "me"] step=3 set=true`,
 	} {
 		app, stdout, _ := newTreeApp(t, nil)
@@ -148,7 +150,7 @@ func TestAllListsCommandsInGroups(t *testing.T) {
 	for _, c := range app.Table.All() {
 		paths = append(paths, c.Path())
 	}
-	if want := []string{"project add", "project area add", "project area list", "sub note", "show"}; !slices.Equal(paths, want) {
+	if want := []string{"project add", "project area add", "project area list", "sub note", "sub run", "show"}; !slices.Equal(paths, want) {
 		t.Errorf("got %q, want %q", paths, want)
 	}
 }
